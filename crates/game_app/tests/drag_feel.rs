@@ -158,7 +158,8 @@ fn the_marks_travel_with_the_building_being_carried() {
     assert_only_drawing_was_skipped();
 }
 
-/// 線の端は、運んでいる建物に付いたまま動く。相手の側の端は動かない。離せば置いたマスへ揃う。
+/// 線の端は、運んでいる建物に付いたまま動く。相手の側の端は動かない。
+/// やめて元のマスへ滑って戻る間（docs/72 順4）も付いたままで、着いたら元の線に戻る。
 #[test]
 fn the_wire_stays_attached_to_the_building_being_carried() {
     let (mut s, _, from, to) = board();
@@ -186,11 +187,21 @@ fn the_wire_stays_attached_to_the_building_being_carried() {
     // 掴みを捨てると元へ戻る
     s.hud.world_mut().insert_resource(DragState(None));
     s.idle();
+    s.after(50);
+    let (a, _) = wire(&mut s);
+    let at = place::<NodeSprite>(&mut s, |c| c.0 == from).truncate();
+    assert!((at - start).length() > 1.0, "前提: まだ戻る途中");
+    assert!(
+        (a - at).length() < 1e-2,
+        "戻る途中の建物 {at} から線 {a} が離れた"
+    );
+    s.after(100);
     let (a, _) = wire(&mut s);
     assert!((a - start).length() < 1e-2, "やめたのに線が戻らない: {a}");
 }
 
 /// 運んでいる建物は、どの建物よりも手前に描く——奥のマスから手前へ運ぶと、他の建物の後ろへ隠れてしまう。
+/// マスまで滑る間（docs/72 順4）も同じ。着いたら、ふだんの奥行きに戻る。
 #[test]
 fn the_building_being_carried_is_drawn_in_front_of_the_others() {
     let (mut s, lone, from, to) = board();
@@ -210,6 +221,12 @@ fn the_building_being_carried_is_drawn_in_front_of_the_others() {
             "運んでいる建物（{held}）が他の建物（{z}）の後ろに隠れる"
         );
     }
+    s.hud.world_mut().insert_resource(DragState(None));
+    s.idle();
+    s.after(50);
+    assert_eq!(place::<NodeSprite>(&mut s, |c| c.0 == lone).z, held);
+    s.after(100);
+    assert!(place::<NodeSprite>(&mut s, |c| c.0 == lone).z < held);
 }
 
 /// パネルの上で離したら、運ぶのをやめて元のマスへ戻る（docs/72 順1）。
@@ -249,6 +266,7 @@ fn letting_go_over_a_panel_puts_the_building_back() {
         s.hud.world().resource::<DragState>().0.is_none(),
         "離したのに掴んだまま"
     );
+    s.after(150);
     let at = place::<NodeSprite>(&mut s, |c| c.0 == lone).truncate();
     assert_eq!(at, start, "建物が宙に残った");
     assert_eq!(s.hud.world().resource::<CityGraph>().pos[&lone], cell);

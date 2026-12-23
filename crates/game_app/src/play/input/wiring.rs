@@ -1092,7 +1092,7 @@ mod tests {
         let mut proj = crate::play::rendering::board_view::BoardProjection::default();
         let resting = handle_pos(&city, &proj, &catalog, &assets, ec2).expect("ハンドルが在る");
         let by = Vec2::new(37.5, -12.0);
-        proj.carried = Some((ec2, by));
+        proj.carried = Some((ec2, cell_to_world((4, 4)) + by));
         let carried = handle_pos(&city, &proj, &catalog, &assets, ec2).expect("ハンドルが在る");
         assert!(
             (carried - resting - by).length() < 1e-3,

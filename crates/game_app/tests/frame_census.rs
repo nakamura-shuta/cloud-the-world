@@ -160,6 +160,15 @@ impl Census1 {
         (self.finish(checks), total / n)
     }
 
+    /// `ms` ミリ秒たった1フレームを回す（この盤面の時計は、手で進めたときだけ進む）
+    pub fn after(&mut self, ms: u64) {
+        self.hud
+            .world_mut()
+            .resource_mut::<Time>()
+            .advance_by(Duration::from_millis(ms));
+        self.idle();
+    }
+
     /// 本番の未保存の判定が中身を組み立てた回数（`ui::windows::save::UnsavedChecks`）
     fn checks(&self) -> u64 {
         self.hud
@@ -642,6 +651,8 @@ fn a_pending_move_redraws_the_building_without_touching_the_design() {
 
     s.hud.world_mut().resource_mut::<PendingSubnetMove>().0 = None;
     s.measure(2);
+    // 滑って戻る（docs/72 順4）
+    s.after(150);
     assert_eq!(
         placed_at(&mut s.hud, node),
         before,

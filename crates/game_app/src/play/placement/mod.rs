@@ -125,7 +125,7 @@ const DRAG_THRESHOLD: f32 = 6.0;
 
 /// 運んでいる建物をふだんより浮かせる高さ。置いてある建物と見分けるため
 /// （半透明と色は使えない・`rendering::buildings::UnconnectedBadge` の理由）。
-const CARRY_LIFT: f32 = crate::play::design::city::TILE_H * 0.25;
+pub(crate) const CARRY_LIFT: f32 = crate::play::design::city::TILE_H * 0.25;
 
 impl DragInfo {
     /// カーソルを追う（docs/72 順1）。`None` は窓の外。
@@ -141,12 +141,12 @@ impl DragInfo {
 }
 
 impl DragState {
-    /// 運んでいる建物と、置き場所からのずれ（docs/72 順1）。押しただけでは出さない
+    /// 運んでいる建物と、その足元の位置（docs/72 順1）。押しただけでは出さない
     /// ——クリックのたびに建物が跳ねる。
     pub fn carried(&self) -> Option<(NodeId, Vec2)> {
         let info = self.0.as_ref().filter(|d| d.dragging)?;
         let by = info.pointer - info.press_world + Vec2::Y * CARRY_LIFT;
-        Some((info.id, by))
+        Some((info.id, info.foot + by))
     }
 }
 
@@ -2795,6 +2795,8 @@ mod subnet_window_runtime {
                 crate::play::placement::subnet_move_window::PendingSubnetMove::default(),
             );
             world.init_resource::<DragState>();
+            // 時計は手で進める（`after`）——何もしないフレームでは進まない
+            world.init_resource::<Time>();
             let mut buttons = ButtonInput::<MouseButton>::default();
             buttons.press(MouseButton::Left);
             world.insert_resource(buttons);
@@ -2831,6 +2833,14 @@ mod subnet_window_runtime {
         }
 
         fn step(&mut self) {
+            self.after(0);
+        }
+
+        /// 前のフレームから `ms` ミリ秒たった1フレームを回す
+        fn after(&mut self, ms: u64) {
+            self.world
+                .resource_mut::<Time>()
+                .advance_by(std::time::Duration::from_millis(ms));
             self.schedule.run(&mut self.world);
         }
 
@@ -2845,6 +2855,21 @@ mod subnet_window_runtime {
                 .resource_mut::<ButtonInput<MouseButton>>()
                 .release(MouseButton::Left);
             self.step();
+        }
+
+        /// Subnet を移すかの確認を、`to` で待つ／終える
+        fn wait_for_answer(&mut self, to: Option<(i32, i32)>) {
+            use crate::play::placement::subnet_move_window::{PendingMove, PendingSubnetMove};
+            let node = self.node;
+            self.world.resource_mut::<PendingSubnetMove>().0 = to.map(|to_cell| PendingMove {
+                node,
+                to_cell,
+                mv: iac_core::subnet_move::Move {
+                    logical_id: id("Web1"),
+                    from: None,
+                    to: id("PublicA"),
+                },
+            });
         }
 
         fn sprite(&mut self) -> Vec2 {
@@ -2917,6 +2942,7 @@ mod subnet_window_runtime {
             "離したのに掴んだまま"
         );
         assert_eq!(c.cell(), TO, "見えていた足元と違うマスへ置かれた");
+        c.after(LANDS_IN);
         let at = c.sprite();
         assert!(
             (at - city::cell_to_world(TO)).length() < 1e-3,
@@ -2938,6 +2964,7 @@ mod subnet_window_runtime {
             "掴みが残っている"
         );
         assert_eq!(c.cell(), HOME);
+        c.after(RETURNS_IN);
         let at = c.sprite();
         assert!(
             (at - c.home).length() < 1e-3,
@@ -2962,6 +2989,181 @@ mod subnet_window_runtime {
         assert_eq!(c.sprite(), last, "画面の外へ出たら建物が飛んだ");
         c.release();
         assert_eq!(c.cell(), HOME);
+        c.after(RETURNS_IN);
         assert!((c.sprite() - c.home).length() < 1e-3);
+    }
+
+    // --- 着地の補間（docs/72 順4） --------------------------------------------------
+
+    /// 置いたマスへ下りる時間と、元のマスへ戻る時間（ミリ秒）
+    const LANDS_IN: u64 = 100;
+    const RETURNS_IN: u64 = 150;
+
+    /// `[離したフレーム, ちょうど半分, 着く1ミリ秒前, 着いたとき]` の建物の位置
+    fn glide(c: &mut Carrying, ms: u64) -> [Vec2; 4] {
+        let start = c.sprite();
+        c.after(ms / 2);
+        let half = c.sprite();
+        c.after(ms / 2 - 1);
+        let last = c.sprite();
+        c.after(1);
+        [start, half, last, c.sprite()]
+    }
+
+    /// `from` から `to` へ、飛ばずに近づき、`to` にちょうど着く
+    fn assert_glides([start, half, last, end]: [Vec2; 4], from: Vec2, to: Vec2) {
+        assert!(
+            (start - from).length() < 1e-2,
+            "離した瞬間に飛んだ: {from} → {start}"
+        );
+        let left = |at: Vec2| (at - to).length();
+        assert!(
+            left(start) > left(half) && left(half) > left(last) && left(last) > 0.0,
+            "近づいていない・早く着いた: 残り {} → {} → {}",
+            left(start),
+            left(half),
+            left(last)
+        );
+        assert_eq!(end, to, "着く場所がマスの位置と違う");
+    }
+
+    /// 置けるマスで離すと、見えていた所から 100ms で下りる。設計は離した瞬間に決まる
+    /// ——絵が着くのを待たせると、その間の操作が古い盤面を読む。
+    #[test]
+    fn a_released_building_glides_down_to_its_cell() {
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        c.move_to(city::cell_to_world(TO) + Vec2::new(9.0, 3.0));
+        let from = c.sprite();
+        c.release();
+        assert_eq!(c.cell(), TO, "離した瞬間に設計が決まっていない");
+        assert_glides(glide(&mut c, LANDS_IN), from, city::cell_to_world(TO));
+    }
+
+    /// 断られたら、離した所から 150ms で元のマスへ戻る
+    #[test]
+    fn a_refused_building_glides_back_home() {
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        let other = {
+            let mut city = c.world.resource_mut::<CityGraph>();
+            let n = city
+                .graph
+                .add_node_in(ServiceRef::new("s3", "standard"), None);
+            city.pos.insert(n, TO);
+            n
+        };
+        c.move_to(city::cell_to_world(TO));
+        let from = c.sprite();
+        c.release();
+        assert_eq!(c.cell(), HOME, "前提: 建物の居るマスには置けない");
+        assert!(c.world.resource::<CityGraph>().pos.contains_key(&other));
+        let home = c.home;
+        assert_glides(glide(&mut c, RETURNS_IN), from, home);
+    }
+
+    /// 移動の確認を待つ間は落とした先に下り、取り消すと元のマスへ戻る。決めたら、そこから動かない
+    #[test]
+    fn a_pending_move_lands_then_returns_only_when_cancelled() {
+        for agreed in [false, true] {
+            let mut c = Carrying::pressed(Vec2::ZERO);
+            c.move_to(city::cell_to_world(TO));
+            let (from, home, to) = (c.sprite(), c.home, city::cell_to_world(TO));
+            // 窓が開いた形——掴みは終わり、設計はまだ書かれていない
+            c.world.resource_mut::<DragState>().0 = None;
+            c.wait_for_answer(Some(TO));
+            c.step();
+            assert_eq!(c.cell(), HOME);
+            assert_glides(glide(&mut c, LANDS_IN), from, to);
+
+            c.wait_for_answer(None);
+            if agreed {
+                let node = c.node;
+                c.world.resource_mut::<CityGraph>().pos.insert(node, TO);
+                c.step();
+                assert_eq!(c.sprite(), to, "決めたのに建物が動いた");
+            } else {
+                c.step();
+                assert_glides(glide(&mut c, RETURNS_IN), to, home);
+            }
+        }
+    }
+
+    /// 着いた後は、何も書き換えない（印が付くと、触っていない間も枠と線を作り直す）
+    #[test]
+    fn nothing_is_written_after_the_landing() {
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        c.move_to(city::cell_to_world(TO));
+        c.release();
+        c.after(LANDS_IN);
+        c.step();
+        let mark = |c: &Carrying| {
+            c.world
+                .get_resource_change_ticks::<crate::play::rendering::board_view::BoardProjection>()
+                .expect("映し方")
+                .changed
+        };
+        let before = mark(&c);
+        for _ in 0..3 {
+            c.after(16);
+        }
+        assert_eq!(mark(&c), before);
+    }
+
+    /// 下りる途中で掴み直したら、見えている所から運ぶ
+    #[test]
+    fn a_building_grabbed_while_landing_is_carried_from_where_it_is_seen() {
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        c.move_to(city::cell_to_world(TO) + Vec2::new(12.0, 0.0));
+        c.release();
+        c.after(LANDS_IN / 2);
+        let seen = c.sprite();
+        assert_ne!(seen, city::cell_to_world(TO), "前提: まだ途中");
+        let mut buttons = ButtonInput::<MouseButton>::default();
+        buttons.press(MouseButton::Left);
+        c.world.insert_resource(buttons);
+        c.move_to(city::cell_to_world(TO));
+        c.world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        assert!(c.world.resource::<DragState>().0.is_some(), "前提: 掴めた");
+        let by = Vec2::new(30.0, 0.0);
+        c.move_to(city::cell_to_world(TO) + by);
+        let at = c.sprite();
+        assert!(
+            (at - (seen + by + LIFT)).length() < 1e-2,
+            "{seen} から運んだのに {at}"
+        );
+    }
+
+    /// 盤面を差し替えたら、下りる途中のことは忘れる——番号は使い回されるので、
+    /// 新しい盤面の別の建物が、前の建物の所から滑ってくる
+    #[test]
+    fn a_replaced_board_does_not_inherit_the_landing() {
+        for when in ["運んでいる", "確認を待っている", "下りている"] {
+            let mut c = Carrying::pressed(Vec2::ZERO);
+            c.world.init_resource::<SelectedService>();
+            c.world
+                .init_resource::<crate::play::input::wiring::SelectedEdge>();
+            c.world
+                .init_resource::<crate::play::input::wiring::LinkHint>();
+            c.move_to(city::cell_to_world(TO));
+            match when {
+                "下りている" => c.release(),
+                "確認を待っている" => {
+                    c.world.resource_mut::<DragState>().0 = None;
+                    c.wait_for_answer(Some(TO));
+                    c.step();
+                    c.after(LANDS_IN);
+                    c.wait_for_answer(None);
+                }
+                _ => {}
+            }
+            bevy::ecs::system::RunSystemOnce::run_system_once(
+                &mut c.world,
+                |mut board: crate::play::BoardReplaced| board.clear(),
+            )
+            .expect("差し替え");
+            c.step();
+            assert_eq!(c.sprite(), city::cell_to_world(c.cell()), "{when}間");
+        }
     }
 }

@@ -547,14 +547,14 @@ impl BoardSelection<'_> {
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct BoardReplaced<'w> {
     pub selection: BoardSelection<'w>,
-    /// 見せ方のうち、前の盤面から持ち越すのは空の枠の席だけ（docs/72 §7）
+    /// 見せ方のうち、前のフレームから持ち越すもの（空の枠の席・運んでいる建物。docs/72）
     pub projection: ResMut<'w, rendering::board_view::BoardProjection>,
 }
 
 impl BoardReplaced<'_> {
     pub fn clear(&mut self) {
         self.selection.clear();
-        self.projection.empty_seats = rendering::board_view::EmptySeats::default();
+        self.projection.forget_the_board();
     }
 }
 
