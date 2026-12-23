@@ -35,6 +35,7 @@ fn app_with_leftovers() -> App {
         .init_state::<Phase>()
         .init_resource::<SelectedNode>()
         .init_resource::<DragState>()
+        .init_resource::<game_app::play::rendering::board_view::BoardProjection>()
         .init_resource::<SelectedService>()
         .init_resource::<LinkDrag>()
         .init_resource::<SelectedEdge>()
@@ -544,6 +545,7 @@ mod board_replacement {
         world.init_resource::<ExportPathInput>();
         world.init_resource::<ExportState>();
         world.init_resource::<DragState>();
+        world.init_resource::<game_app::play::rendering::board_view::BoardProjection>();
         world.init_resource::<SelectedService>();
         world.init_resource::<game_app::play::input::wiring::LinkHint>();
         world.insert_resource(SelectedNode(Some(NodeId(7))));
@@ -722,6 +724,7 @@ fn app_with_import() -> App {
         .init_state::<Phase>()
         .init_resource::<SelectedNode>()
         .init_resource::<DragState>()
+        .init_resource::<game_app::play::rendering::board_view::BoardProjection>()
         .init_resource::<SelectedService>()
         .init_resource::<LinkDrag>()
         .init_resource::<SelectedEdge>()

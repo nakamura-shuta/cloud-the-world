@@ -541,6 +541,23 @@ impl BoardSelection<'_> {
     }
 }
 
+/// 盤面を丸ごと差し替えたときに落とすもの（入場・取り込み・読み直し・LOAD）。
+///
+/// 地域を切り替えただけなら [`BoardSelection`] だけを落とす——盤面は同じなので、空の枠の席は残す。
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct BoardReplaced<'w> {
+    pub selection: BoardSelection<'w>,
+    /// 見せ方のうち、前の盤面から持ち越すのは空の枠の席だけ（docs/72 §7）
+    pub projection: ResMut<'w, rendering::board_view::BoardProjection>,
+}
+
+impl BoardReplaced<'_> {
+    pub fn clear(&mut self) {
+        self.selection.clear();
+        self.projection.empty_seats = rendering::board_view::EmptySeats::default();
+    }
+}
+
 /// 開いたままの窓と、出したままの報せ（docs/59 §15.1）。
 ///
 /// 設計状態ではないので `ProjectCommand::Reset` の対象にしない——Project Model へダイアログまで
@@ -717,7 +734,7 @@ fn clear_transient_ui(mut transient: TransientUiReset, mut view: BoardViewReset)
 /// ここに設計状態を入れない（正本・上書き・盤面は `project::apply` が置き換える・docs/59 §15.1）。
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct BoardUiReset<'w> {
-    pub selection: BoardSelection<'w>,
+    pub board: BoardReplaced<'w>,
     pub import_path: ResMut<'w, ui::windows::import::ImportPathInput>,
     pub edit_target: ResMut<'w, project::edit::EditTarget>,
     pub sim_panel: ui::sim_section::SimReset<'w>,
@@ -735,7 +752,7 @@ pub struct BoardUiReset<'w> {
 /// 窓と報せは [`clear_transient_ui`] が持つ（1つ外したときに鳴る試験が違う・docs/59 §15.5）。
 fn clear_board_ui(design: BoardUiReset) {
     let BoardUiReset {
-        mut selection,
+        mut board,
         mut import_path,
         mut edit_target,
         mut sim_panel,
@@ -748,7 +765,7 @@ fn clear_board_ui(design: BoardUiReset) {
         mut save,
     } = design;
 
-    selection.clear();
+    board.clear();
     *import_path = ui::windows::import::ImportPathInput::default();
     // 開いたままの編集も落とす——別の盤面のリソースを指したまま残る
     *edit_target = project::edit::EditTarget::default();

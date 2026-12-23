@@ -90,7 +90,7 @@ pub struct PlacedEnclosure {
 }
 
 /// マスの並びの外接矩形（空なら `None`）。
-fn bounding_box(cells: &[(i32, i32)]) -> Option<CellRect> {
+pub(crate) fn bounding_box(cells: &[(i32, i32)]) -> Option<CellRect> {
     let (first, rest) = cells.split_first()?;
     let mut r = CellRect::cell(*first);
     for c in rest {

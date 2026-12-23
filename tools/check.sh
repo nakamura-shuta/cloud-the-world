@@ -49,7 +49,9 @@ if [ "$MODE" = all ]; then
                                 crates/iac_core/src/ledger_generated.rs
   run "台帳 判断→TSV"         python3 tools/judgement_check.py
   # `cargo test` からは走らない——ここが唯一の入口
-  for t in tools/test_*.py; do
+  for t in tools/test_*.py tools/*/test_*.py; do
+    # 当たるものが無い並びは、字のまま残る
+    [ -e "$t" ] || continue
     run "$(basename "$t")"    python3 "$t"
   done
 fi

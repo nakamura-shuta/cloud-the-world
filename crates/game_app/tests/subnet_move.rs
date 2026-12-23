@@ -674,6 +674,7 @@ mod overlap {
                 inside,
                 // 別 VPC なので所属は変わらない（移動そのものが拒否される）
                 None,
+                proj.empty_seats.here()
             )
             .is_some(),
             "別の VPC の枠へ入れても重なりが増えないと判定している"
@@ -701,6 +702,7 @@ mod overlap {
                 next,
                 // 同じ Subnet の中なので所属は変わらない
                 None,
+                proj.empty_seats.here()
             )
             .is_none(),
             "同じ Subnet の中で動かしただけで止めている"
@@ -848,6 +850,7 @@ mod loose_to_subnet {
                     who,
                     cell,
                     Some(target),
+                    proj.empty_seats.here(),
                 )
                 .is_some()
                 {
@@ -1003,8 +1006,16 @@ mod can_still_move {
                             DropOutcome::Confirm(_)
                         )
                     });
-                    enclosures::worsening_clash(iac.resources(), &occupied, before, id, **c, into)
-                        .is_none()
+                    enclosures::worsening_clash(
+                        iac.resources(),
+                        &occupied,
+                        before,
+                        id,
+                        **c,
+                        into,
+                        proj.empty_seats.here(),
+                    )
+                    .is_none()
                 });
                 assert!(
                     movable.count() > 0,
@@ -1066,9 +1077,15 @@ mod refusal_message {
                             DropOutcome::Confirm(_)
                         )
                     });
-                    if let Some(c) =
-                        worsening_clash(iac.resources(), &occupied, before, id, cell, into)
-                    {
+                    if let Some(c) = worsening_clash(
+                        iac.resources(),
+                        &occupied,
+                        before,
+                        id,
+                        cell,
+                        into,
+                        proj.empty_seats.here(),
+                    ) {
                         out.push(c);
                     }
                 }
@@ -1220,6 +1237,7 @@ mod moving_between_subnets {
             &logical,
             target,
             landed.as_ref(),
+            proj.empty_seats.here(),
         );
         assert!(
             clash.is_none(),
@@ -1385,6 +1403,7 @@ mod a_stretched_frame_is_not_a_dead_end {
                     &far,
                     cell,
                     moving,
+                    proj.empty_seats.here(),
                 ) {
                     Some(_) => refused += 1,
                     None => movable += 1,

@@ -360,6 +360,7 @@ fn refuses_overlap(
         &logical,
         to,
         moving,
+        proj.empty_seats.here(),
     )
     // 掴んで動かしている——逃げ道は「別の位置へ」だけ（docs/39 §4）
     .map(|clash| clash.message(crate::play::rendering::enclosures::Doing::Moving))
@@ -923,6 +924,7 @@ fn placing_clash(
         cell_of,
         &prepared.logical_id,
         cell,
+        proj.empty_seats.here(),
     )
     // これから置く——VPC の外へ置くという道がもう1つある（docs/36 §3.2）
     .map(|clash| clash.message(crate::play::rendering::enclosures::Doing::Placing))

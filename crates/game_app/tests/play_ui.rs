@@ -22,6 +22,8 @@ mod drag_feel;
 mod drop_forecast;
 #[path = "edit.rs"]
 mod edit;
+#[path = "empty_frames.rs"]
+mod empty_frames;
 #[path = "frame_census.rs"]
 mod frame_census;
 #[path = "held_only.rs"]

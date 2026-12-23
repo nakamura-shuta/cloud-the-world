@@ -1746,6 +1746,7 @@ mod pressed {
         world.insert_resource(file);
         world.init_resource::<game_app::play::placement::SelectedNode>();
         world.init_resource::<game_app::play::placement::DragState>();
+        world.init_resource::<game_app::play::rendering::board_view::BoardProjection>();
         world.init_resource::<game_app::play::placement::SelectedService>();
         world.init_resource::<game_app::play::input::wiring::LinkDrag>();
         world.init_resource::<game_app::play::input::wiring::SelectedEdge>();

@@ -6,13 +6,14 @@
 //! 契約: 描画・当たり判定・マス判定は、すべて [`BoardProjection::is_shown`] と
 //! [`BoardProjection::display_pos`] の同じ答えを読む（docs/28 §1）。
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use bevy::prelude::*;
 use bevy_egui::egui;
 use sim_core::NodeId;
 
 use crate::play::design::city::CityGraph;
+use crate::play::rendering::enclosures::Seating;
 
 /// 盤面がいま何を映しているか。
 ///
@@ -35,7 +36,8 @@ pub enum BoardView {
 /// いま映しているものと、その置き場所（docs/28 §1・§1.8）。
 ///
 /// 見せ方なので保存しない。`CityGraph` から分けてあるのは、設計状態を丸ごと置き換える
-/// Reset に UI 状態を巻き込まないため（docs/59 §16.3・§17.4）。中身は [`project`] が毎フレーム作り直す。
+/// Reset に UI 状態を巻き込まないため（docs/59 §16.3・§17.4）。中身は [`project`] が毎フレーム作り直す
+/// ——前の状態を起点にするのは [`Self::empty_seats`] だけ。
 #[derive(Resource, Default)]
 pub struct BoardProjection {
     /// いま映しているノード（docs/28 §1）。`None` は全部映す。
@@ -62,6 +64,30 @@ pub struct BoardProjection {
     /// 絵を描く位置（[`Self::drawn_at`]）だけに効く。マスの答え（[`Self::display_pos`]）と
     /// 囲いの枠には混ぜない——設計は離すまで変わらず、落とし先は動かす前の枠から決める。
     pub carried: Option<(NodeId, Vec2)>,
+    /// 空の Subnet と VPC の枠の席（docs/72 §7）。
+    pub empty_seats: EmptySeats,
+}
+
+/// 空の囲いの席の記憶（docs/72 §7）。地面ごとに持つ——別の地域を見て戻っても、元の所に居る。
+///
+/// 覚えるのは [`project`] だけ。保存しないので、盤面を差し替えたら
+/// [`crate::play::BoardReplaced`] が忘れさせる（残すと、開いた盤面の見え方が前の盤面で変わる）。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EmptySeats {
+    /// いま映している地面。概要では `None`（枠を描かない）
+    ground: Option<String>,
+    by_ground: BTreeMap<String, Seating>,
+}
+
+impl EmptySeats {
+    /// いま映している地面の席。まだ決めていなければ空
+    pub fn here(&self) -> &Seating {
+        static NONE: Seating = Seating::NONE;
+        self.ground
+            .as_ref()
+            .and_then(|g| self.by_ground.get(g))
+            .unwrap_or(&NONE)
+    }
 }
 
 impl BoardProjection {
@@ -255,6 +281,7 @@ pub fn settle(
 pub fn project(
     view: Res<BoardView>,
     city: Res<CityGraph>,
+    iac: Res<crate::play::design::document::IaCState>,
     mut proj: ResMut<BoardProjection>,
     catalog: Res<crate::content::CatalogRes>,
     // 確認待ちの仮位置（docs/59 §18.6）——UI 状態から UI 状態へ
@@ -273,6 +300,22 @@ pub fn project(
     let display = global_strip(&view, &city, &catalog.0);
     if proj.display != display {
         proj.display = display;
+    }
+
+    // 空の枠の席を覚える（docs/72 §7）。設計は読むだけ——席は正本にも保存にも入れない。
+    // 下の仮位置とずれより先に決める——どちらも枠を動かさないのに、運ぶ間じゅう決め直すことになる
+    let ground = match &*view {
+        BoardView::Region(r) => Some(r.clone()),
+        BoardView::Overview | BoardView::Unset => None,
+    };
+    if proj.empty_seats.ground != ground {
+        proj.empty_seats.ground = ground.clone();
+    }
+    if let Some(ground) = ground
+        && (proj.is_changed() || city.is_changed() || iac.is_changed())
+    {
+        let next = crate::play::rendering::enclosures::seating_now(&city, &proj, &iac);
+        proj.empty_seats.by_ground.insert(ground, next);
     }
 
     // 確認待ちの仮位置（docs/59 §18.6）。設計（`pos`）はまだ書いていないので、見せ方だけ映す

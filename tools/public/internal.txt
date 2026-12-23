@@ -13,4 +13,6 @@ docs/12-legal-finance.md
 docs/67-first-playtest.md
 docs/archive/
 docs/superpowers/
-tools/public/export.sh
+tools/public/published.json
+tools/public/release.py
+tools/public/test_release.py

@@ -30,7 +30,7 @@ use crate::iac::import::ImportReport;
 use crate::iac::import_pipeline::{Existing, import_file};
 use crate::play::design::city::{GRID_H, GRID_W};
 use crate::play::design::document::IaCState;
-use crate::play::{BoardSelection, Phase};
+use crate::play::{BoardReplaced, Phase};
 
 /// いま受け皿を出しているか（＝取り込み節を開いているか）。
 ///
@@ -465,7 +465,7 @@ pub fn run_import(
     mut path_input: ResMut<ImportPathInput>,
     mut dropped: MessageReader<FileDragAndDrop>,
     accepting: Res<DropAccepting>,
-    mut selection: BoardSelection,
+    mut replaced: BoardReplaced,
     // 受けなかったドロップを黙って捨てない（docs/50 §4.4 C-3）
     mut notices: ResMut<crate::play::diagnostics::notice::Notices>,
 ) {
@@ -559,7 +559,7 @@ pub fn run_import(
         &mut write,
     );
     if succeeded {
-        selection.clear();
+        replaced.clear();
     }
 }
 
@@ -576,7 +576,7 @@ pub fn run_recover(
     // 設計を書くのは Command だけ（docs/59 §18.4）
     mut write: crate::play::project::ProjectWrite,
     mut last: ResMut<crate::play::ui::windows::export::ExportState>,
-    mut selection: BoardSelection,
+    mut replaced: BoardReplaced,
 ) {
     if !std::mem::take(&mut input.recover_requested) {
         return;
@@ -612,7 +612,7 @@ pub fn run_recover(
                 crate::play::project::ProjectCommand::Recover(Box::new(imported)),
                 &mut write,
             );
-            selection.clear();
+            replaced.clear();
             last.0 = None;
         }
         // 盤面も正本もそのまま。読めなかったファイルで前の状態を壊さない

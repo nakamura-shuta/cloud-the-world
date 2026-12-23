@@ -549,6 +549,7 @@ fn overrides_after_second_import(merging: bool) -> SimOverrides {
         .init_resource::<IaCState>()
         .init_resource::<game_app::play::placement::SelectedNode>()
         .init_resource::<game_app::play::placement::DragState>()
+        .init_resource::<game_app::play::rendering::board_view::BoardProjection>()
         .init_resource::<game_app::play::placement::SelectedService>()
         .init_resource::<game_app::play::input::wiring::LinkDrag>()
         .init_resource::<game_app::play::input::wiring::SelectedEdge>()

@@ -22,7 +22,7 @@ use crate::persistence::sandbox::{
 };
 use crate::play::design::city::CityGraph;
 use crate::play::design::document::IaCState;
-use crate::play::{BoardSelection, Phase};
+use crate::play::{BoardReplaced, Phase};
 use crate::sim_overrides::SimOverrides;
 
 /// 押された要求。パネルは要求を置くだけ——描いている最中にファイルを読み書きしない（取り込み・書き出しと同じ）。
@@ -299,7 +299,7 @@ pub fn run_load(
     // 設計を書くのは Command だけ（docs/59 §18.4）——`CityGraph` / `IaCState` / `SimOverrides` を直に受けない
     mut write: crate::play::project::ProjectWrite,
     mut state: ResMut<SandboxSaveState>,
-    mut selection: BoardSelection,
+    mut replaced: BoardReplaced,
     mut edit_target: ResMut<crate::play::project::edit::EditTarget>,
     file: Res<crate::persistence::sandbox::SandboxSaveFile>,
 ) {
@@ -327,7 +327,7 @@ pub fn run_load(
         warn!("{}", iac_core::LogicalIdAllocator::migration_warning());
     }
     // UI 状態は呼び手が落とす（§15.1）。盤面が入れ替わるので、`NodeId` を持つ選択を持ち越すと別の建物を指す
-    selection.clear();
+    replaced.clear();
     // 開いたままの編集も落とす——前の正本のリソースを指している
     *edit_target = crate::play::project::edit::EditTarget::default();
     let city = write

@@ -21,8 +21,9 @@ work on local files only.
 ## Requirements
 
 - Rust 1.95 or later
-- The target platform is Windows. Development is done on macOS.
-- Linux has not been tested. Bevy on Linux usually needs system packages such as `libasound2-dev` and `libudev-dev`.
+- macOS on Apple Silicon. This is the only platform the game has been built and tested on.
+- Windows is the planned release platform, but the game has not been built or tested there yet.
+- Linux has not been tested either. Bevy on Linux usually needs system packages such as `libasound2-dev` and `libudev-dev`.
 
 ## Run
 

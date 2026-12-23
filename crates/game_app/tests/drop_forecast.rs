@@ -34,7 +34,7 @@ const LOOSE_DB: &str = r#"{"Resources": {
 /// 盤面の外（どのマスにも当たらない、窓の中の点）
 const NOWHERE: Vec2 = Vec2::new(-1100.0, 600.0);
 
-fn fixture(name: &str) -> String {
+pub(super) fn fixture(name: &str) -> String {
     let path = format!(
         "{}/../../assets/fixtures/{name}.json",
         env!("CARGO_MANIFEST_DIR")
@@ -42,7 +42,7 @@ fn fixture(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
-fn board(template: &str) -> Census1 {
+pub(super) fn board(template: &str) -> Census1 {
     let mut hud = Hud::sandbox();
     hud.import("drop-forecast", template);
     spawn_window(hud.world_mut());
@@ -50,7 +50,7 @@ fn board(template: &str) -> Census1 {
 }
 
 /// 本番の `Update` だけを1回（窓は描かない——総当たりを短く済ませる）
-fn update(s: &mut Census1) {
+pub(super) fn update(s: &mut Census1) {
     s.hud.world_mut().run_schedule(Update);
 }
 
@@ -67,7 +67,7 @@ fn window_open(s: &Census1) -> bool {
     s.hud.world().resource::<FrontDialog>().any_open()
 }
 
-fn cell_of(s: &Census1, id: NodeId) -> (i32, i32) {
+pub(super) fn cell_of(s: &Census1, id: NodeId) -> (i32, i32) {
     s.hud.world().resource::<CityGraph>().pos[&id]
 }
 
@@ -80,7 +80,7 @@ fn seen_at(s: &Census1, id: NodeId) -> (i32, i32) {
 }
 
 /// `id` の足元を掴んだところから始める
-fn grab(s: &mut Census1, id: NodeId) {
+pub(super) fn grab(s: &mut Census1, id: NodeId) {
     let at = cell_to_world(seen_at(s, id));
     let from_cell = cell_of(s, id);
     s.hud.world_mut().insert_resource(DragState(Some(DragInfo {
@@ -95,7 +95,7 @@ fn grab(s: &mut Census1, id: NodeId) {
     press(s.hud.world_mut(), true);
 }
 
-fn release(s: &mut Census1) {
+pub(super) fn release(s: &mut Census1) {
     press(s.hud.world_mut(), false);
     update(s);
     s.hud
@@ -112,7 +112,7 @@ fn post_stale(s: &mut Census1) {
     );
 }
 
-fn node(s: &Census1, service: &str) -> NodeId {
+pub(super) fn node(s: &Census1, service: &str) -> NodeId {
     let city = s.hud.world().resource::<CityGraph>();
     let found: Vec<_> = city
         .graph
