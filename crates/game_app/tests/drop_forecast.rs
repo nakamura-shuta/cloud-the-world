@@ -608,7 +608,7 @@ fn clicking_does_what_the_forecast_said() {
 const PLACED: [&str; 4] = ["ec2", "rds", "s3", "lambda"];
 
 /// 土台のサンドボックスは、置ける種類が EC2 だけなので広げて、`service` を選んでおく
-fn armed(template: &str, service: &str) -> Census1 {
+pub(super) fn armed(template: &str, service: &str) -> Census1 {
     let mut s = board(template);
     let world = s.hud.world_mut();
     let sref = {
@@ -625,7 +625,7 @@ fn armed(template: &str, service: &str) -> Census1 {
 }
 
 /// 盤面の `cell` を本当にクリックする（押す・離すを別のフレームで）
-fn click(s: &mut Census1, cell: (i32, i32)) {
+pub(super) fn click(s: &mut Census1, cell: (i32, i32)) {
     point_at(s.hud.world_mut(), cell_to_world(cell));
     s.idle();
     s.hud

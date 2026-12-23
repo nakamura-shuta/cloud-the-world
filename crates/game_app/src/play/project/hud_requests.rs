@@ -53,6 +53,9 @@ pub struct HudRequests {
     pub load: Option<crate::play::design::load::Settled>,
     /// インスペクタの SIMULATION の節で決めた操作（決まった順）
     pub sim_edits: Vec<crate::play::ui::sim_section::SimEdit>,
+    /// 上の帯で押した整列の操作（docs/72 §11）。最後に当てる——同じフレームの撤去や移動が済んだ
+    /// 盤面を並べる
+    pub arrange: Option<crate::play::placement::arrange::Arrange>,
 }
 
 #[allow(clippy::too_many_arguments)] // Bevyのシステム引数はDIの列挙であり分割する意味がない
@@ -303,5 +306,17 @@ pub fn apply_hud_requests(
             }
         }
         sync_sim_graph(city, sim.as_deref_mut());
+    }
+    if let Some(asked) = requests.arrange.take()
+        && let Some(city) = write.city.as_mut()
+    {
+        crate::play::placement::arrange::settle(
+            asked,
+            city,
+            &write.iac,
+            &mut screen.projection,
+            &write.catalog.0,
+            &mut iac.notices,
+        );
     }
 }

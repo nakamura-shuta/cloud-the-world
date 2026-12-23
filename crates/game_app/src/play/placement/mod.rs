@@ -3,6 +3,7 @@
 //! ミッションの placeable に無いサービス（固定インフラ）は追加・削除不可（移動は見た目のみなので可）。
 //! 実行フェーズは建物を選ぶだけ（[`select_during_run`]）。
 
+pub mod arrange;
 pub mod name_window;
 pub mod naming;
 // 番人が `open` を直に叩く——窓の状態は egui を起こさないと試せないので、入口だけ公開する

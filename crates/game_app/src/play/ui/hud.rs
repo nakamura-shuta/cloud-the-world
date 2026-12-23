@@ -235,6 +235,11 @@ pub fn ui(
     ) {
         bar = bar.without_commands();
     }
+    // 整列は設計中だけ（建物を動かせるのと同じ）。窓が出ている間も出さない——名前を決める窓は
+    // 後ろを押せるので、選んであるマスを整列で埋めてしまう
+    let arrange = (*phase.get() == Phase::Design && !screen.dialog.any_open())
+        .then(|| crate::play::placement::arrange::offer(city, &screen.projection, &catalog.0))
+        .flatten();
     // 中身は `panels::top_bar`（docs/42 段2）——押されたことは返り値で受ける
     let top = crate::play::ui::panels::top_bar::top_bar(
         &mut root,
@@ -246,7 +251,9 @@ pub fn ui(
         source.is_sandbox(),
         &mut screen.view,
         &mut sandbox.place_region,
+        arrange,
     );
+    requests.arrange = top.arrange;
     // 未保存のまま離れるときだけ訊く（docs/50 §4.2 判断6）——戻ると `enter_sandbox` が
     // 正本・上書き・保存状態を落とすので、その回の作業が消える
     if top.go_missions {

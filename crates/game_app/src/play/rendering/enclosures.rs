@@ -74,6 +74,21 @@ impl Seating {
         seats: Seats::new(),
         of: None,
     };
+
+    /// この席から始める（盤面と突き合わせるのは次に決めるとき）
+    pub(crate) fn starting_at(seats: BTreeMap<LogicalId, (i32, i32)>) -> Self {
+        Self { seats, of: None }
+    }
+
+    /// 席を持っている空の囲い
+    pub(crate) fn empties(&self) -> impl Iterator<Item = &LogicalId> {
+        self.seats.keys()
+    }
+
+    /// 席が同じか。決めたときの盤面は比べない
+    pub(crate) fn same_seats(&self, other: &Self) -> bool {
+        self.seats == other.seats
+    }
 }
 
 /// 席を決める材料——いまの地面に出す囲いと、建物の居るマス。
@@ -1091,8 +1106,34 @@ pub fn current(
     now_shown(city, proj, iac).rects
 }
 
+/// 建物を `cells` へ動かしたときの、空の囲いの席と読み違えの数（docs/72 §11）。
+///
+/// 席は `from` から選び直す。覚えているものは渡さない——整列の結果を、それまでの動かし方で変えない。
+pub(crate) fn if_moved(
+    city: &crate::play::design::city::CityGraph,
+    proj: &crate::play::rendering::board_view::BoardProjection,
+    iac: &crate::play::design::document::IaCState,
+    cells: &BTreeMap<sim_core::NodeId, (i32, i32)>,
+    from: &Seating,
+) -> (Seating, usize) {
+    let (shown, occupied) = shown_with(city, proj, iac, cells, from);
+    let misread = shown.misreadings(&occupied, Reading::FramesAndStrangers);
+    (shown.seating, misread)
+}
+
+/// いまの盤面の読み違えの数（[`if_moved`] と同じ数え方）
+pub(crate) fn misread_now(
+    city: &crate::play::design::city::CityGraph,
+    proj: &crate::play::rendering::board_view::BoardProjection,
+    iac: &crate::play::design::document::IaCState,
+) -> usize {
+    let (shown, occupied) = shown_with(city, proj, iac, &BTreeMap::new(), proj.empty_seats.here());
+    shown.misreadings(&occupied, Reading::FramesAndStrangers)
+}
+
 /// いまの盤面で空の囲いが座る席。覚えるのは
-/// [`board_view::project`](crate::play::rendering::board_view::project) だけ。
+/// [`board_view::project`](crate::play::rendering::board_view::project) と、整列
+/// （`placement::arrange`）だけ。
 pub(crate) fn seating_now(
     city: &crate::play::design::city::CityGraph,
     proj: &crate::play::rendering::board_view::BoardProjection,
@@ -1106,25 +1147,42 @@ fn now_shown(
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
 ) -> Shown {
+    shown_with(city, proj, iac, &BTreeMap::new(), proj.empty_seats.here()).0
+}
+
+/// `moved` の建物がそのマスに居るとして、`was` を前の席に描く囲いと、建物の居るマス
+fn shown_with(
+    city: &crate::play::design::city::CityGraph,
+    proj: &crate::play::rendering::board_view::BoardProjection,
+    iac: &crate::play::design::document::IaCState,
+    moved: &BTreeMap<sim_core::NodeId, (i32, i32)>,
+    was: &Seating,
+) -> (Shown, BTreeSet<(i32, i32)>) {
+    // 仮位置は混ぜない（`enclosure_cell`・docs/59 §18.6）
+    let cell_of = |id| {
+        moved
+            .get(&id)
+            .copied()
+            .or_else(|| proj.enclosure_cell(city, id))
+    };
     let occupied: BTreeSet<(i32, i32)> = city
         .graph
         .nodes()
         .iter()
         .filter(|n| proj.is_shown(n.id))
-        // 仮位置は混ぜない（`enclosure_cell`・docs/59 §18.6）
-        .filter_map(|n| proj.enclosure_cell(city, n.id))
+        .filter_map(|n| cell_of(n.id))
         .collect();
-    shown_of(
+    let shown = shown_of(
         iac.resources(),
         |id| {
             let node = iac.bindings.owner_of(id)?;
-            proj.is_shown(node)
-                .then(|| proj.enclosure_cell(city, node))?
+            proj.is_shown(node).then(|| cell_of(node))?
         },
         &occupied,
         None,
-        proj.empty_seats.here(),
-    )
+        was,
+    );
+    (shown, occupied)
 }
 
 /// 囲いの名前を出す（§2.1）。枠だけだと「どのVPCか」が読めない。

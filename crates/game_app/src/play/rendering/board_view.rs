@@ -69,6 +69,8 @@ pub struct BoardProjection {
     pub landing: Option<Landing>,
     /// 空の Subnet と VPC の枠の席（docs/72 §7）。
     pub empty_seats: EmptySeats,
+    /// 「整列前に戻す」の戻り先（docs/72 §11）
+    pub before_arrange: Option<crate::play::placement::arrange::BeforeArrange>,
 }
 
 /// 離した建物が、見えていた所からマスまで滑る動き（docs/72 順4）。
@@ -98,7 +100,7 @@ impl Landing {
 
 /// 空の囲いの席の記憶（docs/72 §7）。地面ごとに持つ——別の地域を見て戻っても、元の所に居る。
 ///
-/// 覚えるのは [`project`] だけ。保存しないので、盤面を差し替えたら
+/// 覚えるのは [`project`] と、整列（`placement::arrange`）だけ。保存しないので、盤面を差し替えたら
 /// [`crate::play::BoardReplaced`] が忘れさせる（残すと、開いた盤面の見え方が前の盤面で変わる）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EmptySeats {
@@ -115,6 +117,18 @@ impl EmptySeats {
             .as_ref()
             .and_then(|g| self.by_ground.get(g))
             .unwrap_or(&NONE)
+    }
+
+    /// いま映している地面。概要では `None`
+    pub(crate) fn ground(&self) -> Option<&str> {
+        self.ground.as_deref()
+    }
+
+    /// いま映している地面の席を入れ替える
+    pub(crate) fn put(&mut self, seats: Seating) {
+        if let Some(ground) = self.ground.clone() {
+            self.by_ground.insert(ground, seats);
+        }
     }
 }
 
@@ -159,6 +173,7 @@ impl BoardProjection {
         self.pending_move = None;
         self.carried = None;
         self.landing = None;
+        self.before_arrange = None;
     }
 
     /// 囲いの枠を描くための位置。仮位置は混ぜない（docs/59 §18.6）——確認の最中に枠が動くと、
@@ -273,8 +288,8 @@ pub struct ScreenState<'w> {
     /// 離脱の確認待ち（同上）
     pub pending_leave: ResMut<'w, crate::play::ui::windows::confirm::PendingLeave>,
     /// いま映しているものと、その置き場所（docs/59 §17.4）。`BoardView` が「どこを映すか」で、
-    /// これはその結果
-    pub projection: Res<'w, BoardProjection>,
+    /// これはその結果。書くのは整列の操作を当てるときだけ（`placement::arrange`）
+    pub projection: ResMut<'w, BoardProjection>,
 }
 
 /// 映す層を毎フレーム導出して落ち着かせる（docs/28 §1.2.1）。

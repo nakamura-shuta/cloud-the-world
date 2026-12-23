@@ -596,89 +596,33 @@ pub fn build_board(
 
     // 並べ方（docs/14 §2.4a 契約2・3、docs/28 §4.4）。決めるのは取り込み時の表示位置だけで、
     // 正本の所属（`SubnetId`）も手で置いた建物も動かさない。
-    // - 第一の鍵は同じ Subnet を一塊にすること——散らばると囲いの矩形が食い込み、どこに
-    //   属するかが読めない。Subnet を持たないものは `None` の組でまとまる。
-    // - その内側で、参照で繋がったものを一続きにする（`(Role, LogicalId)` だけで並べると、
-    //   全部の LB が先頭に固まり、その先の EC2 が盤面の反対側になる）。
-    // - 集合の順位はその集合で最も入口寄りの席、同じなら代表 ID で割る（代表 ID を先頭の鍵に
-    //   すると、参照が無い正本で入口→終端の並びが壊れる）。集合の中も入口から終端へ、
-    //   同じ席の中は `LogicalId` 順（並びが揺れると毎回違う盤面になる・契約3）。
-    // - 流れの左右方向は決めない（契約2）——どちらへ伸びるかは [`free_cells`] の順に従う。
-    let subnet_members = iac_core::enclosure::subnet_members(&doc.resources);
-    let subnet_of: BTreeMap<LogicalId, LogicalId> = subnet_members
-        .iter()
-        .flat_map(|(subnet, ids)| ids.iter().map(move |id| (id.clone(), subnet.clone())))
-        .collect();
-
-    // VPC には居るが単一 Subnet に割り当てられないもの（§4.8）——
-    // ALB の `Subnets`（配列）など。Subnet の枠の中へ落とさない
-    let vpc_only: BTreeMap<LogicalId, LogicalId> = iac_core::vpc_reach::vpc_members(&doc.resources)
-        .into_iter()
-        .flat_map(|(vpc, ids)| ids.into_iter().map(move |id| (id, vpc.clone())))
-        .collect();
-
-    let component = {
-        let mut all = derived.paths.clone();
-        all.extend(event_as_paths.iter().cloned());
-        components_by_reference(&all)
-    };
-    let rep_of = |id: &LogicalId| component.get(id).unwrap_or(id).clone();
+    // 順は [`seating_order`]、所属は [`Membership`]——盤面の整列（`play::placement::arrange`）と同じ1本。
+    // 流れの左右方向は決めない（契約2）——どちらへ伸びるかは [`free_cells`] の順に従う。
+    let members = Membership::of(&doc.resources);
     // 席の順はサービスで決める（docs/46 §12）——`Role::Cache` が2つの位置に立つので、
     // CDN は最前段・アプリ層のキャッシュは DB の手前。カタログに無いサービスは来ないはずだが、
     // 万一来たら Role の席へ落とす（取り込み全体は止めない）
-    let flow_rank = |service: &str, role: Role| -> u8 {
-        wiring.catalog.service(service).map_or(
-            crate::board::wiring::role_flow_rank(role) * crate::board::wiring::ROLE_SEAT_STRIDE,
-            crate::board::wiring::service_flow_rank,
-        )
-    };
-    let mut group_rank: BTreeMap<LogicalId, u8> = BTreeMap::new();
-    for (id, service, role, _) in &to_place {
-        let rank = flow_rank(service, *role);
-        group_rank
-            .entry(rep_of(id))
-            .and_modify(|best| *best = (*best).min(rank))
-            .or_insert(rank);
-    }
-    to_place.sort_by_key(|(id, service, role, _)| {
-        let rep = rep_of(id);
-        (
-            // Subnet に属するものから先に席を取る（docs/28 §4.8）——属さないもの（ALB など）が
-            // 先に真ん中を取ると、後から来た Subnet の矩形がその建物を飲み込む。
-            // 0 = Subnet に属する / 1 = VPC のみ / 2 = どこにも属さない
-            match (subnet_of.get(*id), vpc_only.get(*id)) {
-                (Some(_), _) => 0u8,
-                (None, Some(_)) => 1,
-                (None, None) => 2,
-            },
-            subnet_of.get(*id).cloned(),
-            group_rank[&rep],
-            rep,
-            flow_rank(service, *role),
-            (*id).clone(),
-        )
-    });
-
-    // 席は塊ごとの矩形を見て配る（[`seat_groups`]・docs/28 §4.4・§4.5）。
-    // 親の VPC は正本から引く（`enclosures_of`）——矩形から逆算しない
-    let parent_of: BTreeMap<LogicalId, LogicalId> =
-        iac_core::enclosure::enclosures_of(&doc.resources)
-            .into_iter()
-            .filter_map(|e| e.parent.map(|p| (e.id, p)))
-            .collect();
-    let groups: Vec<SeatGroup> = to_place
+    let to_seat: Vec<ToSeat<LogicalId>> = to_place
         .iter()
-        .map(|(id, _, _, _)| match subnet_of.get(*id) {
-            Some(s) => SeatGroup::Subnet {
-                vpc: parent_of.get(s).cloned(),
-                subnet: s.clone(),
-            },
-            None => match vpc_only.get(*id) {
-                Some(v) => SeatGroup::VpcOnly(v.clone()),
-                None => SeatGroup::Loose,
-            },
+        .map(|(id, service, role, _)| ToSeat {
+            key: (*id).clone(),
+            group: members.group_of(id),
+            rank: wiring.catalog.service(service).map_or(
+                crate::board::wiring::role_flow_rank(*role)
+                    * crate::board::wiring::ROLE_SEAT_STRIDE,
+                crate::board::wiring::service_flow_rank,
+            ),
         })
         .collect();
+    let links = derived
+        .paths
+        .iter()
+        .chain(&event_as_paths)
+        .map(|p| (p.from.clone(), p.to.clone()));
+    let order = seating_order(&to_seat, links);
+
+    // 席は塊ごとの矩形を見て配る（[`seat_groups`]・docs/28 §4.4・§4.5）
+    let groups: Vec<SeatGroup> = order.iter().map(|k| to_seat[*k].group.clone()).collect();
     // ここは「空きは足りているのに座らせられない」——数字だけ見せると
     // `capacity` のほうが大きいので嘘に見える。理由を分けて言う
     let seats = seat_groups(&free, &groups).ok_or_else(|| BuildError::BoardTooSmall {
@@ -692,7 +636,8 @@ pub fn build_board(
 
     // ここから複製に対して積む。失敗しても呼び側の盤面は無傷
     let mut board = into.clone();
-    for ((id, service, _, variant), cell) in to_place.iter().zip(seats) {
+    for (k, cell) in order.into_iter().zip(seats) {
+        let (id, service, _, variant) = &to_place[k];
         let sref = ServiceRef::with_provider(iac_core::plan::PROVIDER, service, variant);
         let node = board.graph.add_node_in(sref, region.clone());
         board.positions.insert(node, cell);
@@ -970,31 +915,29 @@ fn check_plan_covers_document(plan: &ImportPlan, doc: &IaCDocument) -> Result<()
     })
 }
 
-/// 参照で繋がっている集合を出す（docs/14 §2.4a 契約2・3）。
+/// 線で繋がっている集合を出す（docs/14 §2.4a 契約2・3）。
 ///
-/// 返すのは `LogicalId → その集合の代表`。代表は集合で最小の `LogicalId`——入力の順に
+/// 返すのは `鍵 → その集合の代表`。代表は集合で最小の鍵——入力の順に
 /// 依らない（「最初に見つけたもの」だと、テンプレートのキー順だけで盤面の並びが変わる）。
-/// 向きは見ない（無向として辿る）。繋がりの無い `LogicalId` は入らず、呼び側が自分を代表とする。
-fn components_by_reference(paths: &[iac_core::TrafficPath]) -> BTreeMap<LogicalId, LogicalId> {
-    let mut adjacent: BTreeMap<&LogicalId, BTreeSet<&LogicalId>> = BTreeMap::new();
-    for p in paths {
-        adjacent.entry(&p.from).or_default().insert(&p.to);
-        adjacent.entry(&p.to).or_default().insert(&p.from);
+/// 向きは見ない（無向として辿る）。繋がりの無い鍵は入らず、呼び側が自分を代表とする。
+fn components<K: Ord + Clone>(links: impl IntoIterator<Item = (K, K)>) -> BTreeMap<K, K> {
+    let mut adjacent: BTreeMap<K, BTreeSet<K>> = BTreeMap::new();
+    for (from, to) in links {
+        adjacent.entry(from.clone()).or_default().insert(to.clone());
+        adjacent.entry(to).or_default().insert(from);
     }
     let mut out = BTreeMap::new();
     for start in adjacent.keys() {
-        if out.contains_key(*start) {
+        if out.contains_key(start) {
             continue;
         }
-        let mut seen: BTreeSet<&LogicalId> = BTreeSet::new();
-        let mut stack = vec![*start];
+        let mut seen: BTreeSet<&K> = BTreeSet::new();
+        let mut stack = vec![start];
         while let Some(here) = stack.pop() {
             if !seen.insert(here) {
                 continue;
             }
-            for next in adjacent.get(here).into_iter().flatten() {
-                stack.push(next);
-            }
+            stack.extend(adjacent.get(here).into_iter().flatten());
         }
         // 最小を代表にする（上の理由）。`BTreeSet` なので先頭が最小
         let rep = (*seen.iter().next().expect("空の集合は作られない")).clone();
@@ -1003,6 +946,108 @@ fn components_by_reference(paths: &[iac_core::TrafficPath]) -> BTreeMap<LogicalI
         }
     }
     out
+}
+
+/// 正本から引く、建物の所属（docs/28 §4.5・§4.8）。矩形から逆算しない。
+pub(crate) struct Membership {
+    subnet_of: BTreeMap<LogicalId, LogicalId>,
+    /// VPC には居るが単一 Subnet に割り当てられないもの（§4.8）も入る——ALB の `Subnets`（配列）など
+    vpc_of: BTreeMap<LogicalId, LogicalId>,
+    subnets: BTreeSet<LogicalId>,
+    /// Subnet → 親の VPC
+    parent_of: BTreeMap<LogicalId, LogicalId>,
+}
+
+impl Membership {
+    pub(crate) fn of(props: &iac_core::IaCProperties) -> Self {
+        let by_member = |frames: BTreeMap<LogicalId, Vec<LogicalId>>| {
+            frames
+                .into_iter()
+                .flat_map(|(frame, ids)| ids.into_iter().map(move |id| (id, frame.clone())))
+                .collect()
+        };
+        let frames = iac_core::enclosure::enclosures_of(props);
+        Self {
+            subnet_of: by_member(iac_core::enclosure::subnet_members(props)),
+            vpc_of: by_member(iac_core::vpc_reach::vpc_members(props)),
+            subnets: frames
+                .iter()
+                .filter(|e| e.kind == iac_core::enclosure::EnclosureKind::Subnet)
+                .map(|e| e.id.clone())
+                .collect(),
+            parent_of: frames
+                .into_iter()
+                .filter_map(|e| e.parent.map(|p| (e.id, p)))
+                .collect(),
+        }
+    }
+
+    pub(crate) fn group_of(&self, id: &LogicalId) -> SeatGroup {
+        match (self.subnet_of.get(id), self.vpc_of.get(id)) {
+            (Some(s), _) => SeatGroup::Subnet {
+                vpc: self.parent_of.get(s).cloned(),
+                subnet: s.clone(),
+            },
+            (None, Some(v)) => SeatGroup::VpcOnly(v.clone()),
+            (None, None) => SeatGroup::Loose,
+        }
+    }
+
+    /// 中身の無い囲い（Subnet か VPC）そのものに席を取るときの所属
+    pub(crate) fn group_of_empty(&self, frame: &LogicalId) -> SeatGroup {
+        if self.subnets.contains(frame) {
+            SeatGroup::Subnet {
+                vpc: self.parent_of.get(frame).cloned(),
+                subnet: frame.clone(),
+            }
+        } else {
+            SeatGroup::VpcOnly(frame.clone())
+        }
+    }
+}
+
+/// 並べるもの1つぶん（[`seating_order`]）。
+pub(crate) struct ToSeat<K> {
+    pub(crate) key: K,
+    pub(crate) group: SeatGroup,
+    /// 入口から終端への席（`board::wiring::service_flow_rank`）
+    pub(crate) rank: u8,
+}
+
+/// 席を取る順（純関数・docs/14 §2.4a 契約2・3、docs/28 §4.4）。返すのは `items` の添字。
+///
+/// - 第一の鍵は所属。Subnet に属するものから先に席を取る（docs/28 §4.8）——属さないもの（ALB など）が
+///   先に真ん中を取ると、後から来た Subnet の矩形がその建物を飲み込む。同じ Subnet は一塊にする
+///   ——散らばると囲いの矩形が食い込み、どこに属するかが読めない。
+/// - その内側で、線で繋がったものを一続きにする（役割だけで並べると、全部の LB が先頭に固まり、
+///   その先の EC2 が盤面の反対側になる）。
+/// - 集合の順位はその集合で最も入口寄りの席、同じなら代表の鍵で割る（代表を先頭の鍵にすると、
+///   線が無い盤面で入口→終端の並びが壊れる）。集合の中も入口から終端へ、同じ席の中は鍵の順
+///   （並びが揺れると毎回違う盤面になる・契約3）。
+pub(crate) fn seating_order<K: Ord + Clone>(
+    items: &[ToSeat<K>],
+    links: impl IntoIterator<Item = (K, K)>,
+) -> Vec<usize> {
+    let component = components(links);
+    let rep_of = |key: &K| component.get(key).unwrap_or(key).clone();
+    let mut best: BTreeMap<K, u8> = BTreeMap::new();
+    for item in items {
+        best.entry(rep_of(&item.key))
+            .and_modify(|b| *b = (*b).min(item.rank))
+            .or_insert(item.rank);
+    }
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_cached_key(|k| {
+        let item = &items[*k];
+        let (class, subnet) = match &item.group {
+            SeatGroup::Subnet { subnet, .. } => (0u8, Some(subnet.clone())),
+            SeatGroup::VpcOnly(_) => (1, None),
+            SeatGroup::Loose => (2, None),
+        };
+        let rep = rep_of(&item.key);
+        (class, subnet, best[&rep], rep, item.rank, item.key.clone())
+    });
+    order
 }
 
 /// この論理IDは囲いとして描かれるか（純関数・docs/28 §2.1）。
@@ -1055,22 +1100,34 @@ pub enum SeatGroup {
 ///
 /// 公開しているのは、順に依らないことを試験から直に試せるようにするため。
 pub fn seat_groups(free: &[(i32, i32)], groups: &[SeatGroup]) -> Option<Vec<(i32, i32)>> {
+    seat_each(groups, 0, |_, _| free.to_vec())
+}
+
+/// [`seat_groups`] の本体。条件は同じで、試すマスの順と建物の間隔を呼び手が決める。
+///
+/// `wanted(i, これまでの席)` は `groups[i]` に試すマスを、よい順に返す。`gap` は建物どうしの間に
+/// 必ず空けるマスの数。
+pub(crate) fn seat_each(
+    groups: &[SeatGroup],
+    gap: i32,
+    mut wanted: impl FnMut(usize, &[(i32, i32)]) -> Vec<(i32, i32)>,
+) -> Option<Vec<(i32, i32)>> {
     // 違う VPC どうしを離す幅（`VPC_GAP`）も同じ1箇所から読む
     use crate::board::enclosure_layout::{CellRect, SUBNET_GAP, SUBNET_PAD, VPC_GAP, VPC_PAD};
 
     // Subnet ごとの外接矩形と、VPC ごとの外接矩形を別々に積む
     let mut subnet_box: BTreeMap<LogicalId, CellRect> = BTreeMap::new();
     let mut vpc_box: BTreeMap<LogicalId, CellRect> = BTreeMap::new();
-    let mut used = vec![false; free.len()];
-    let mut out = Vec::with_capacity(groups.len());
+    let mut out: Vec<(i32, i32)> = Vec::with_capacity(groups.len());
     // Subnet の外に置いた建物のマス（`Loose` / `VpcOnly`）。後から来た Subnet の矩形が
     // これを飲み込まないようにする（順序だけに頼らない）
     let mut outsiders: Vec<(i32, i32)> = Vec::new();
 
-    for group in groups {
+    for (i, group) in groups.iter().enumerate() {
         let mut chosen = None;
-        for (i, cell) in free.iter().enumerate() {
-            if used[i] {
+        for cell in &wanted(i, &out) {
+            let near = |c: &(i32, i32)| (c.0 - cell.0).abs().max((c.1 - cell.1).abs()) <= gap;
+            if out.iter().any(near) {
                 continue;
             }
             let grow = |b: &BTreeMap<LogicalId, CellRect>, k: &LogicalId, pad: i32| {
@@ -1132,13 +1189,12 @@ pub fn seat_groups(free: &[(i32, i32)], groups: &[SeatGroup]) -> Option<Vec<(i32
                 }
             };
             if ok {
-                chosen = Some((i, *cell));
+                chosen = Some(*cell);
                 break;
             }
         }
         // 置ける席が無い——盤面が足りないのと同じ扱いにする
-        let (i, cell) = chosen?;
-        used[i] = true;
+        let cell = chosen?;
         let note = |b: &mut BTreeMap<LogicalId, CellRect>, k: &LogicalId| {
             b.entry(k.clone())
                 .and_modify(|r| r.include(cell))

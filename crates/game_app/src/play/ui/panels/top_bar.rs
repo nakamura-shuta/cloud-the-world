@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 
 use crate::play::design::city::CityGraph;
 use crate::play::input::controls::{Command, Controls};
+use crate::play::placement::arrange::Arrange;
 use crate::play::rendering::board_view::BoardView;
 use crate::play::simulation::run::SimRes;
 use crate::play::ui::panels::region_view::{REGION_PICK_WIDTH, region_label};
@@ -26,6 +27,7 @@ const PRIMARY_WIDTH: f32 = 120.0;
 const SPEED_WIDTH: f32 = 88.0;
 const CLOCK_WIDTH: f32 = 56.0;
 const ABORT_WIDTH: f32 = 60.0;
+const ARRANGE_WIDTH: f32 = 232.0;
 
 /// 幅を先に取ってから中身を描く。空でも同じ幅を占める——出たり消えたりする区画
 /// （速度・時刻・中断）で隣がずれない。
@@ -51,6 +53,8 @@ pub(crate) struct TopBar {
     pub(crate) go_missions: bool,
     /// 概要（リージョンを並べる層）へ出る
     pub(crate) go_overview: bool,
+    /// 整列の操作（docs/72 §11）
+    pub(crate) arrange: Option<Arrange>,
     /// 設定の窓を開く（前面の窓は `FrontDialog` が1つで持つ）
     pub(crate) open_settings: bool,
     /// バーが覆った矩形（盤面の当たり判定から除くために呼び側が記録する）
@@ -69,11 +73,14 @@ pub(crate) fn top_bar(
     is_sandbox: bool,
     view: &mut BoardView,
     place_region: &mut String,
+    // 整列を出すか（`None` は出さない）。`Some(true)` は「戻す」も出す
+    arrange: Option<bool>,
 ) -> TopBar {
     let mut out = TopBar {
         command: None,
         go_missions: false,
         go_overview: false,
+        arrange: None,
         open_settings: false,
         rect: egui::Rect::NOTHING,
     };
@@ -194,6 +201,26 @@ pub(crate) fn top_bar(
                     *place_region = next_place;
                 }
             }
+            ui.push_id("bar_arrange", |ui| {
+                fixed_width(ui, ARRANGE_WIDTH, |ui| {
+                    let Some(can_restore) = arrange else { return };
+                    let tidy = ui.button("この地域を整列").on_hover_text(
+                        "いま見ている地域の建物を、つながりの近い順に並べ直します\n\
+                         ※ 接続・所属・変更回数は変わりません",
+                    );
+                    if tidy.clicked() {
+                        out.arrange = Some(Arrange::Tidy);
+                    }
+                    if can_restore
+                        && ui
+                            .button("整列前に戻す")
+                            .on_hover_text("1回だけ戻せます。並べた後に何か動かすと、戻せなくなります")
+                            .clicked()
+                    {
+                        out.arrange = Some(Arrange::Restore);
+                    }
+                });
+            });
             // 概要へ戻る入口（docs/28 §1.1）。`Esc` に割り当てない（実行中断と競合する）。
             // 1リージョンなら出さない（docs/28 §1.2.1）——押せないボタンを置かない
             ui.push_id("bar_overview", |ui| {
@@ -301,7 +328,7 @@ mod tests {
                         .max_rect(ctx.viewport_rect()),
                 );
                 out = Some(top_bar(
-                    &mut root, &bar, None, &city, &catalog, &regions, true, view, place,
+                    &mut root, &bar, None, &city, &catalog, &regions, true, view, place, None,
                 ));
             });
             (out.expect("描いた"), full)

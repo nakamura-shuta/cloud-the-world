@@ -6,6 +6,8 @@
 //! 用途ごとに1つへ畳んだ（docs/42 §0.7）。絞り込みはモジュール名で効く——
 //! `cargo test -p game_app --test play_ui <ファイル名>::`。
 
+#[path = "arrange.rs"]
+mod arrange;
 #[path = "capacity_sim.rs"]
 mod capacity_sim;
 #[path = "detail_filter.rs"]
