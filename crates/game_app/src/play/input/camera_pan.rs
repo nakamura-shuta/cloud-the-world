@@ -12,6 +12,7 @@
 use bevy::prelude::*;
 
 use crate::play::design::city::{GRID_H, GRID_W, TILE_H, TILE_W, cell_to_world};
+use crate::play::input::frame_grip::{FrameGrip, FrameLabels};
 use crate::play::input::gesture::{Margins, UiPanels, clamp_center, pointer_is_over_ui};
 use crate::play::rendering::board_view::GLOBAL_ROW;
 
@@ -161,6 +162,8 @@ pub struct GestureState(pub crate::play::input::gesture::Gesture);
 pub struct BoardClick(pub Option<Vec2>);
 
 /// 空き地のドラッグでカメラを動かす。押下から解放までの所有権は `gesture` が決める。
+///
+/// 枠の名札を掴んだかもここで決め、[`FrameGrip`] で `drag_and_select` へ渡す（docs/72 §13.3）。
 #[allow(clippy::too_many_arguments)]
 pub fn pan_input(
     buttons: Res<ButtonInput<MouseButton>>,
@@ -173,40 +176,46 @@ pub fn pan_input(
     hovering: Res<crate::play::ui::windows::import::FileHovering>,
     egui_wants: Res<bevy_egui::input::EguiWantsInput>,
     panels: Res<UiPanels>,
+    phase: Res<State<crate::play::Phase>>,
+    labels: Res<FrameLabels>,
+    mut grip: ResMut<FrameGrip>,
     mut state: ResMut<GestureState>,
     mut click: ResMut<BoardClick>,
     mut camera: Query<(&Camera, &GlobalTransform, &mut Transform, &Projection), With<Camera2d>>,
 ) {
-    use crate::play::input::gesture::{Pointer, PressContext, step};
+    use crate::play::input::gesture::{Gesture, Pointer, PressContext, step};
 
     let cursor = windows.iter().next().and_then(|w| w.cursor_position());
+    // 押したときに誰が持つか。押していない間も見るのは、掴める所でカーソルの形を変えるため
+    let context = |at: Vec2| {
+        // 押した先に建物があれば、移動が持つ
+        let world = camera
+            .single()
+            .ok()
+            .and_then(|(cam, cam_tf, _, _)| cam.viewport_to_world_2d(cam_tf, at).ok());
+        let on_node = world
+            .and_then(|w| {
+                crate::play::rendering::buildings::node_at_world(
+                    &city, &proj, &catalog.0, &assets, w,
+                )
+            })
+            .is_some();
+        PressContext {
+            // egui の判定だけでは足りない（`UiPanels` の説明を参照）
+            over_ui: egui_wants.wants_any_pointer_input() || pointer_is_over_ui(&panels.0, cursor),
+            wiring: link.blocks_pointer(),
+            on_node,
+            // 走らせている間は建物も動かせないので、名札も掴めない
+            on_label: *phase.get() == crate::play::Phase::Design && labels.at(at).is_some(),
+            file_hovering: hovering.0,
+        }
+    };
     let pointer = match cursor {
         None => Pointer::Nothing,
-        Some(at) if buttons.just_pressed(MouseButton::Left) => {
-            // 押した先に建物があれば、移動が持つ
-            let world = camera
-                .single()
-                .ok()
-                .and_then(|(cam, cam_tf, _, _)| cam.viewport_to_world_2d(cam_tf, at).ok());
-            let on_node = world
-                .and_then(|w| {
-                    crate::play::rendering::buildings::node_at_world(
-                        &city, &proj, &catalog.0, &assets, w,
-                    )
-                })
-                .is_some();
-            Pointer::Pressed {
-                at,
-                ctx: PressContext {
-                    // egui の判定だけでは足りない（`UiPanels` の説明を参照）
-                    over_ui: egui_wants.wants_any_pointer_input()
-                        || pointer_is_over_ui(&panels.0, cursor),
-                    wiring: link.blocks_pointer(),
-                    on_node,
-                    file_hovering: hovering.0,
-                },
-            }
-        }
+        Some(at) if buttons.just_pressed(MouseButton::Left) => Pointer::Pressed {
+            at,
+            ctx: context(at),
+        },
         Some(at) if buttons.just_released(MouseButton::Left) => Pointer::Released { at },
         Some(at) if buttons.pressed(MouseButton::Left) => Pointer::Held { at },
         Some(_) => Pointer::Nothing,
@@ -215,6 +224,15 @@ pub fn pan_input(
     let (next, outcome) = step(state.0, pointer);
     state.0 = next;
     click.0 = outcome.click;
+    let next_grip = FrameGrip {
+        hover: match (state.0, pointer) {
+            (Gesture::PendingLift { .. }, _) => true,
+            (_, Pointer::Nothing) => cursor.is_some_and(|at| context(at).lifts_a_frame()),
+            _ => false,
+        },
+        lifted: (outcome.lift).and_then(|at| Some((labels.at(at)?.clone(), at))),
+    };
+    grip.set_if_neq(next_grip);
     if let Some(delta) = outcome.pan
         && let Ok((_, _, mut transform, projection)) = camera.single_mut()
     {
@@ -270,6 +288,8 @@ pub struct PointerState<'w> {
     pub click: ResMut<'w, BoardClick>,
     pub focus: ResMut<'w, FocusRequest>,
     pub panels: ResMut<'w, UiPanels>,
+    pub labels: ResMut<'w, FrameLabels>,
+    pub grip: ResMut<'w, FrameGrip>,
 }
 
 impl PointerState<'_> {
@@ -282,6 +302,8 @@ impl PointerState<'_> {
         *self.focus = FocusRequest::default();
         // 前の画面のパネル位置を持ち越さない（消えたパネルの跡地で1フレーム操作が止まる）
         self.panels.0.clear();
+        self.labels.0.clear();
+        *self.grip = FrameGrip::default();
     }
 }
 

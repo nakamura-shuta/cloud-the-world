@@ -188,6 +188,18 @@ fn everything_on_a_carried_building_is_drawn_from_this_frames_grab() {
     assert!(late.is_empty(), "射影より先に描きうる: {late:?}");
 }
 
+/// 名札を掴んだかは `pan_input` が決め、`drag_and_select` が同じフレームに受ける（docs/72 §13.3）。
+/// 後に走ると、受ける前に次のフレームが掴みを消し、枠が動かない。
+#[test]
+fn the_frame_grip_is_decided_before_the_drag_starts() {
+    let (_, schedule) = play_update_schedule();
+    assert!(is_ordered_before(
+        &schedule,
+        "game_app::play::input::camera_pan::pan_input",
+        "game_app::play::placement::drag_and_select",
+    ));
+}
+
 /// 予告は、このフレームの狙いから出して、このフレームの枠に描く（docs/72 順2）。
 ///
 /// 先に走ると、1つ前のマスの答え（置ける・断られる）を、いま指しているマスのつもりで見せる。

@@ -18,6 +18,7 @@ use crate::iac::build::{
 use crate::play::design::city::{CityGraph, GRID_H, GRID_W};
 use crate::play::design::document::IaCState;
 use crate::play::diagnostics::notice::{NoticeStyle, Notices, Topic};
+use crate::play::placement::carry::relocate;
 use crate::play::rendering::board_view::BoardProjection;
 use crate::play::rendering::enclosures::{self, Seating};
 
@@ -234,12 +235,8 @@ fn tidy(
     if misread > enclosures::misread_now(city, proj, iac) {
         return REFUSED;
     }
-    for (id, (from, to)) in &moves {
-        if from != to {
-            crate::play::project::apply_move(city, *id, *to);
-        }
-    }
-    proj.empty_seats.put(seats);
+    let after = moves.iter().map(|(id, (_, to))| (*id, *to));
+    relocate(city, proj, after, seats);
     proj.before_arrange = Some(BeforeArrange {
         ground,
         cells: moves,
@@ -269,11 +266,7 @@ fn restore(
             "整列した後に盤面が変わったので、戻せません",
         );
     };
-    for (id, (from, to)) in &before.cells {
-        if from != to {
-            crate::play::project::apply_move(city, *id, *from);
-        }
-    }
-    proj.empty_seats.put(before.seats);
+    let back = before.cells.iter().map(|(id, (from, _))| (*id, *from));
+    relocate(city, proj, back, before.seats);
     (NoticeStyle::Success, "整列前の配置に戻しました")
 }

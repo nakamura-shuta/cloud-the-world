@@ -81,17 +81,10 @@ fn seen_at(s: &Census1, id: NodeId) -> (i32, i32) {
 
 /// `id` の足元を掴んだところから始める
 pub(super) fn grab(s: &mut Census1, id: NodeId) {
-    let at = cell_to_world(seen_at(s, id));
-    let from_cell = cell_of(s, id);
-    s.hud.world_mut().insert_resource(DragState(Some(DragInfo {
-        id,
-        from_cell,
-        press_world: at,
-        foot: at,
-        pointer: at,
-        dragging: false,
-        hover: None,
-    })));
+    let cell = seen_at(s, id);
+    let at = cell_to_world(cell);
+    let grabbed = DragInfo::building(id, cell, at, at);
+    s.hud.world_mut().insert_resource(DragState(Some(grabbed)));
     press(s.hud.world_mut(), true);
 }
 

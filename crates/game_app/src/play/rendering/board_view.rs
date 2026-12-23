@@ -11,9 +11,11 @@ use std::time::Duration;
 
 use bevy::prelude::*;
 use bevy_egui::egui;
+use iac_core::LogicalId;
 use sim_core::NodeId;
 
 use crate::play::design::city::CityGraph;
+use crate::play::placement::carry::{Carried, Load};
 use crate::play::rendering::enclosures::Seating;
 
 /// 盤面がいま何を映しているか。
@@ -59,12 +61,12 @@ pub struct BoardProjection {
     /// `display` と混ぜない——あちらは囲いの枠も読むので、混ぜると確認中に枠が動く
     /// （[`Self::enclosure_cell`]）。
     pub pending_move: Option<(NodeId, (i32, i32))>,
-    /// 運んでいる建物と、その足元の位置（docs/72 順1）。元は
+    /// 運んでいる荷物と、絵のずれ（docs/72 順1）。元は
     /// [`DragState::carried`](crate::play::placement::DragState::carried)。
     ///
     /// 絵を描く位置（[`Self::drawn_at`]）だけに効く。マスの答え（[`Self::display_pos`]）と
     /// 囲いの枠には混ぜない——設計は離すまで変わらず、落とし先は動かす前の枠から決める。
-    pub carried: Option<(NodeId, Vec2)>,
+    pub carried: Option<Carried>,
     /// マスへ下りる途中の建物（docs/72 順4）。`carried` と同じく、絵を描く位置だけに効く。
     pub landing: Option<Landing>,
     /// 空の Subnet と VPC の枠の席（docs/72 §7）。
@@ -73,14 +75,15 @@ pub struct BoardProjection {
     pub before_arrange: Option<crate::play::placement::arrange::BeforeArrange>,
 }
 
-/// 離した建物が、見えていた所からマスまで滑る動き（docs/72 順4）。
+/// 離した荷物が、見えていた所からマスまで滑る動き（docs/72 順4）。
 ///
 /// 見せ方だけで、設計は離した瞬間に決まっている。行き先は持たない——いまのマス
 /// （[`BoardProjection::display_pos`]）へ向かうので、途中で行き先が変わっても正しい所に着く。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Landing {
-    id: NodeId,
-    from: Vec2,
+    what: Load,
+    /// 離したときに見えていた所の、行き先からのずれ
+    off: Vec2,
     gone: Duration,
     takes: Duration,
 }
@@ -91,10 +94,10 @@ const LANDS_IN: Duration = Duration::from_millis(100);
 const RETURNS_IN: Duration = Duration::from_millis(150);
 
 impl Landing {
-    /// `to` へ向かう途中の位置。はじめ速く、着くところで緩める
-    fn at(&self, to: Vec2) -> Vec2 {
+    /// 行き先からのずれの残り。はじめ速く、着くところで緩める
+    fn by(&self) -> Vec2 {
         let left = 1.0 - self.gone.div_duration_f32(self.takes).min(1.0);
-        to + (self.from - to) * left.powi(3)
+        self.off * left.powi(3)
     }
 }
 
@@ -122,6 +125,16 @@ impl EmptySeats {
     /// いま映している地面。概要では `None`
     pub(crate) fn ground(&self) -> Option<&str> {
         self.ground.as_deref()
+    }
+
+    /// この席を覚えている状態（試験用）
+    #[cfg(test)]
+    pub(crate) fn remembering(seats: Seating) -> Self {
+        let ground = String::from("ap-northeast-1");
+        Self {
+            ground: Some(ground.clone()),
+            by_ground: [(ground, seats)].into(),
+        }
     }
 
     /// いま映している地面の席を入れ替える
@@ -156,14 +169,41 @@ impl BoardProjection {
     pub fn drawn_at(&self, city: &CityGraph, id: NodeId) -> Option<(Vec2, f32)> {
         use crate::play::design::city::{GRID_H, GRID_W, cell_to_world, depth_z};
         let cell = self.display_pos(city, id)?;
-        let base = cell_to_world(cell);
         // どのマスの建物よりも手前——奥から手前へ運ぶと、他の建物の後ろへ隠れてしまう
         let front = depth_z((GRID_W, GRID_H));
-        Some(match (self.carried, self.landing) {
-            (Some((node, at)), _) if node == id => (at, front),
-            (_, Some(l)) if l.id == id => (l.at(base), front),
+        // 掴んだときのマスから測る——離して設計が変わった後も、見えていた所を答える
+        if let Some(c) = &self.carried
+            && let Some(home) = c.load.nodes.get(&id)
+        {
+            // 荷物どうしの前後は、置いてあるときと同じにする
+            return Some((cell_to_world(*home) + c.by, front + depth_z(*home)));
+        }
+        let base = cell_to_world(cell);
+        Some(match &self.landing {
+            Some(l) if l.what.nodes.contains_key(&id) => (base + l.by(), front + depth_z(cell)),
             _ => (base, depth_z(cell)),
         })
+    }
+
+    /// 枠 `id` の絵の、いまの席からのずれ（docs/72 §13.1）。中の建物（[`Self::drawn_at`]）と同じ
+    pub fn frame_off(&self, id: &LogicalId) -> Vec2 {
+        match (&self.carried, &self.landing) {
+            (Some(c), _) if c.load.frames.contains(id) => c.by,
+            (_, Some(l)) if l.what.frames.contains(id) => l.by(),
+            _ => Vec2::ZERO,
+        }
+    }
+
+    /// 荷物が見えている所。並びは変わらないので、1つ見れば全部のずれが分かる。
+    /// 建物の無い枠は動かせないので（docs/72 §13.4）、席は掴んだときのまま
+    fn seen_at(&self, city: &CityGraph, load: &Load) -> Option<Vec2> {
+        match load.nodes.keys().next() {
+            Some(id) => Some(self.drawn_at(city, *id)?.0),
+            None => {
+                let seat = crate::play::design::city::cell_to_world(*load.seats.values().next()?);
+                Some(seat + self.carried.as_ref()?.by)
+            }
+        }
     }
 
     /// 前の盤面のことを忘れる（[`crate::play::BoardReplaced`]）。番号は使い回されるので、残すと
@@ -378,13 +418,13 @@ pub fn project(
     // 確認待ちの仮位置（docs/59 §18.6）。設計（`pos`）はまだ書いていないので、見せ方だけ映す
     let pending = pending_move.0.as_ref().map(|p| (p.node, p.to_cell));
     let carried = drag.carried();
-    // 手を離れた建物——運び終わった・確認が終わった。書き換える前に、見えていた位置を控える
-    let let_go = match (proj.carried, proj.pending_move) {
-        (Some((id, _)), _) if carried.is_none() => Some(id),
-        (_, Some((id, _))) if pending.is_none() => Some(id),
+    // 手を離れたもの——運び終わった・確認が終わった。書き換える前に、見えていた位置を控える
+    let let_go = match (&proj.carried, proj.pending_move) {
+        (Some(c), _) if carried.is_none() => Some(c.load.clone()),
+        (_, Some((id, cell))) if pending.is_none() => Some(Load::building(id, cell)),
         _ => None,
     };
-    let seen = let_go.and_then(|id| Some((id, proj.drawn_at(&city, id)?.0)));
+    let seen = let_go.and_then(|load| Some((proj.seen_at(&city, &load)?, load)));
 
     if proj.pending_move != pending {
         proj.pending_move = pending;
@@ -392,10 +432,10 @@ pub fn project(
     if proj.carried != carried {
         proj.carried = carried;
     }
-    let landing = match (carried, seen) {
+    let landing = match (&proj.carried, seen) {
         (Some(_), _) => None,
-        (None, Some((id, from))) => landing_of(&city, &proj, id, from),
-        (None, None) => proj.landing.and_then(|l| {
+        (None, Some((from, what))) => landing_of(&city, &proj, what, from),
+        (None, None) => proj.landing.clone().and_then(|l| {
             let gone = l.gone + time.delta();
             (gone < l.takes).then_some(Landing { gone, ..l })
         }),
@@ -405,16 +445,19 @@ pub fn project(
     }
 }
 
-/// `from` に見えていた建物が、いまのマスまで滑る動き（純関数）。
-fn landing_of(city: &CityGraph, proj: &BoardProjection, id: NodeId, from: Vec2) -> Option<Landing> {
-    let cell = proj.display_pos(city, id)?;
+/// `from` に見えていた荷物が、いまのマスまで滑る動き（純関数）。
+fn landing_of(city: &CityGraph, proj: &BoardProjection, what: Load, from: Vec2) -> Option<Landing> {
+    let cell = match what.nodes.keys().next() {
+        Some(id) => proj.display_pos(city, *id)?,
+        None => *what.seats.values().next()?,
+    };
     // 見えていた足元のマスへ下りるか、別のマス（元の場所）へ戻るか。浮かせたぶんは引く
     let under = crate::play::design::city::world_to_cell(
         from - Vec2::Y * crate::play::placement::CARRY_LIFT,
     );
     Some(Landing {
-        id,
-        from,
+        what,
+        off: from - crate::play::design::city::cell_to_world(cell),
         gone: Duration::ZERO,
         takes: if under == Some(cell) {
             LANDS_IN
@@ -1071,7 +1114,11 @@ mod tests {
 
         // 運んでいる間は、始点が建物に付いて動く（docs/72 順1）
         let by = Vec2::new(40.0, -7.5);
-        proj.carried = Some((here, stub.from + by));
+        use crate::play::placement::carry::Load;
+        proj.carried = Some(Carried {
+            load: Load::building(here, city.pos[&here]),
+            by,
+        });
         let (carried, _) = crossing_stub(&city, &proj, &catalog, here, there).expect("外へ出る線");
         assert_eq!(carried.from, stub.from + by, "線の始点が建物に付いてこない");
     }

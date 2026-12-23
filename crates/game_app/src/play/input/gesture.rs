@@ -12,6 +12,7 @@
 //! | 閾値を超えて動いた | **パンへ確定**。離しても配置しない |
 //! | 閾値未満で離した | **そこで初めて**配置・選択を実行 |
 //! | 建物の上 | 既存の建物移動が優先 |
+//! | 枠の名札の上 | 動かしたら**枠ごとの移動**。動かさなければ空き地と同じ（docs/72 §13.3） |
 //! | 配線ハンドルの上 | 配線が優先 |
 //! | UI・受け皿・ファイルを掴んでいる | **盤面操作を始めない** |
 //!
@@ -32,6 +33,9 @@ pub enum Gesture {
     Idle,
     /// 空き地で押した。このまま離せば配置、動かせばパン
     PendingClick { press: Vec2 },
+    /// 枠の名札を押した。このまま離せば下のマスのクリック、動かせば枠を持ち上げる。
+    /// 持ち上げた後は `DragState` が持つので、ここは `Idle` へ戻る
+    PendingLift { press: Vec2 },
     /// パンへ確定した。離しても配置しない
     Panning { last: Vec2 },
 }
@@ -47,6 +51,8 @@ pub struct PressContext {
     pub wiring: bool,
     /// 押した先に建物がある
     pub on_node: bool,
+    /// 押した先に、いま掴める枠の名札がある
+    pub on_label: bool,
     /// ファイルを掴んで画面上に来ている
     pub file_hovering: bool,
 }
@@ -56,6 +62,11 @@ impl PressContext {
     /// （始めると、移動しながらカメラも動く）。
     pub fn starts_board_gesture(&self) -> bool {
         !self.over_ui && !self.wiring && !self.on_node && !self.file_hovering
+    }
+
+    /// ここで押して動かすと、枠を持ち上げるか。名札より上にあるもの（建物の絵など）が先に受ける
+    pub fn lifts_a_frame(&self) -> bool {
+        self.on_label && self.starts_board_gesture()
     }
 }
 
@@ -83,6 +94,8 @@ pub struct Outcome {
     pub pan: Option<Vec2>,
     /// 配置・選択を実行してよい（閾値未満で離した）
     pub click: Option<Vec2>,
+    /// 枠を持ち上げる。値は押した所
+    pub lift: Option<Vec2>,
 }
 
 /// 次の状態と、このフレームにやること（純関数）。
@@ -90,7 +103,9 @@ pub fn step(state: Gesture, pointer: Pointer) -> (Gesture, Outcome) {
     match (state, pointer) {
         // --- 押した ---
         (_, Pointer::Pressed { at, ctx }) => {
-            if ctx.starts_board_gesture() {
+            if ctx.lifts_a_frame() {
+                (Gesture::PendingLift { press: at }, Outcome::default())
+            } else if ctx.starts_board_gesture() {
                 (Gesture::PendingClick { press: at }, Outcome::default())
             } else {
                 (Gesture::Idle, Outcome::default())
@@ -105,29 +120,43 @@ pub fn step(state: Gesture, pointer: Pointer) -> (Gesture, Outcome) {
                     Gesture::Panning { last: at },
                     Outcome {
                         pan: Some(at - press),
-                        click: None,
+                        ..Outcome::default()
                     },
                 )
             } else {
                 (Gesture::PendingClick { press }, Outcome::default())
             }
         }
+        (Gesture::PendingLift { press }, Pointer::Held { at })
+            if press.distance(at) > PAN_THRESHOLD =>
+        {
+            (
+                Gesture::Idle,
+                Outcome {
+                    lift: Some(press),
+                    ..Outcome::default()
+                },
+            )
+        }
         (Gesture::Panning { last }, Pointer::Held { at }) => (
             Gesture::Panning { last: at },
             Outcome {
                 pan: Some(at - last),
-                click: None,
+                ..Outcome::default()
             },
         ),
 
         // --- 離した ---
-        (Gesture::PendingClick { press }, Pointer::Released { at }) => {
+        (
+            Gesture::PendingClick { press } | Gesture::PendingLift { press },
+            Pointer::Released { at },
+        ) => {
             let moved = press.distance(at) > PAN_THRESHOLD;
             (
                 Gesture::Idle,
                 Outcome {
-                    pan: None,
                     click: (!moved).then_some(at),
+                    ..Outcome::default()
                 },
             )
         }

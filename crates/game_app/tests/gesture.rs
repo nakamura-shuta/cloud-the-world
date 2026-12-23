@@ -14,6 +14,7 @@ fn empty_ground() -> PressContext {
         over_ui: false,
         wiring: false,
         on_node: false,
+        on_label: false,
         file_hovering: false,
     }
 }
@@ -196,6 +197,82 @@ fn a_press_on_something_else_starts_no_board_gesture() {
     assert!(empty_ground().starts_board_gesture(), "空き地では始める");
 }
 
+/// 枠の名札（docs/72 §13.3）。動かしたら枠を持ち上げ、盤面は動かさない。動かさずに離したら、
+/// 空き地と同じ「下のマスのクリック」になる
+#[test]
+fn a_press_on_a_frame_label_lifts_the_frame_instead_of_panning() {
+    let label = PressContext {
+        on_label: true,
+        ..empty_ground()
+    };
+    let start = Vec2::new(100.0, 100.0);
+    let near = start + Vec2::X * (PAN_THRESHOLD - 1.0);
+    let far = start + Vec2::X * (PAN_THRESHOLD + 1.0);
+
+    let (state, out) = play(&[near, far, far * 2.0], label);
+    assert_eq!(state, Gesture::Idle);
+    assert!(
+        out.iter().all(|o| o.pan.is_none() && o.click.is_none()),
+        "枠を持ち上げたのに、盤面も動くか、置かれる: {out:?}"
+    );
+    let lifted: Vec<_> = out.iter().map(|o| o.lift).collect();
+    assert_eq!(
+        lifted,
+        [None, None, Some(start), None, None],
+        "持ち上げるのは、閾値を超えたときの1回だけ"
+    );
+
+    let (_, out) = play(&[near], label);
+    assert_eq!(out.last().unwrap().click, Some(near), "動かしていない");
+    assert!(out.iter().all(|o| o.lift.is_none() && o.pan.is_none()));
+}
+
+/// 名札より先に当たるもの（docs/72 §13.3）——パネル・配線の丸・建物の上では、名札が重なっていても掴まない
+#[test]
+fn a_frame_label_gives_way_to_what_is_above_it() {
+    let label = PressContext {
+        on_label: true,
+        ..empty_ground()
+    };
+    assert!(label.lifts_a_frame());
+    for (name, ctx) in [
+        ("空き地", empty_ground()),
+        (
+            "UI",
+            PressContext {
+                over_ui: true,
+                ..label
+            },
+        ),
+        (
+            "配線の丸",
+            PressContext {
+                wiring: true,
+                ..label
+            },
+        ),
+        (
+            "建物",
+            PressContext {
+                on_node: true,
+                ..label
+            },
+        ),
+        (
+            "ファイル",
+            PressContext {
+                file_hovering: true,
+                ..label
+            },
+        ),
+    ] {
+        assert!(!ctx.lifts_a_frame(), "{name}");
+        let (state, _) = step(Gesture::Idle, press(Vec2::ZERO, ctx));
+        let (_, out) = step(state, Pointer::Held { at: Vec2::X * 99.0 });
+        assert_eq!(out.lift, None, "{name}");
+    }
+}
+
 #[test]
 fn a_press_elsewhere_cancels_a_pending_click() {
     // 押しっぱなしのまま別の押下が来ることは無いが、状態を持ち越さないことを固定する
@@ -220,6 +297,7 @@ fn losing_the_pointer_clears_the_gesture() {
     // ウィンドウ外へ出るなどで押下が失われたとき、掴んだままにしない
     for state in [
         Gesture::PendingClick { press: Vec2::ZERO },
+        Gesture::PendingLift { press: Vec2::ZERO },
         Gesture::Panning { last: Vec2::ZERO },
     ] {
         let (next, out) = step(state, Pointer::Nothing);

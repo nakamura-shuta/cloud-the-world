@@ -62,7 +62,8 @@ L2の配線とL3の実AWS確認は、L1の結果を見て別途判断する。
 | 17 | 🚧 | **docs/70 段B を完了する** | [docs/70](70-deployment-export.md) の段B の完了条件。2026-12-18: 画面と書き出しの経路へ繋いだ（docs/70 §6.4）。**残りは画面での確かめ（実機・利用者）** |
 | 18 | ✅ 完了（2026-12-22・docs/71 の全40行） | **構造の改善**（[docs/71](71-refactoring-review.md) S3〜S9） | docs/71 §3 の各段の完了条件。⚠️ 次の大きな機能追加はこの後 |
 | 19 | ✅ 完了（2026-12-23） | **配置と移動の手触り**（[docs/72](72-placement-feel.md)・[issue #1](https://github.com/nakamura-shuta/cloud-the-world/issues/1)） | 計測 → カーソルへの追従 → 可否の予告 → 空の枠の安定 → 着地の補間。受け入れ条件は issue の §5。凍結（§1.1）はこの範囲に限って解いた |
-| 20 | 🚧 | **整列**（[docs/72 §11](72-placement-feel.md)・[issue #1](https://github.com/nakamura-shuta/cloud-the-world/issues/1)） | 2026-12-23: 押したときだけ、いま見ている地域を並べる。直前の配置へ1回だけ戻せる。実装と自動試験は完了。**残りは実機確認** |
+| 20 | ✅ 完了（2026-12-23） | **整列**（[docs/72 §11](72-placement-feel.md)・[issue #1](https://github.com/nakamura-shuta/cloud-the-world/issues/1)） | 2026-12-23: 押したときだけ、いま見ている地域を並べる。直前の配置へ1回だけ戻せる。実機確認済み |
+| 21 | ✅ 完了（2026-12-23） | **枠ごとの移動**（[docs/72 §13](72-placement-feel.md)・[issue #1](https://github.com/nakamura-shuta/cloud-the-world/issues/1)） | 名札を掴んで、Subnet や VPC を中の建物ごと動かす。受け入れ条件は docs/72 §13.1。実機確認済み |
 
 > ⚠️ **8〜10 を 2026-08-31 に繰り上げた**（利用者指摘）——**ミッション正本化（当時11・現12）を先に置いていたのは、
 > 上の規則2「操作不能・往復の破壊・誤操作を先に直す」に反していた**。
@@ -103,8 +104,8 @@ VPC・配置系は、派生課題をその場ですべて拾うと主作業が�
 
 2026-12-23（利用者決定）: [issue #1](https://github.com/nakamura-shuta/cloud-the-world/issues/1) のうち、
 **計測・カーソルへの追従・可否の予告・空の枠の安定・着地の補間に限って凍結を解く**（順位19）。
-「整列」は、押したときだけ並べる形を 2026-12-23 に利用者が認めた（[docs/72 §11](72-placement-feel.md)）。§2.4a の契約1も改めた。枠ごとの移動と、
-ここに無い配置系の課題は凍結のまま。
+「整列」は、押したときだけ並べる形を 2026-12-23 に利用者が認めた（[docs/72 §11](72-placement-feel.md)）。§2.4a の契約1も改めた。枠ごとの移動も、同じ日に利用者が
+凍結を解いた（[docs/72 §13](72-placement-feel.md)・順位21）。ここに無い配置系の課題は凍結のまま。
 
 現在の未解決項目は [docs/62 §2.1](62-known-issues.md) に置く。ネットワークの詳細契約は [docs/28](history/28-network-boundaries.md)〜[docs/39](history/39-where-can-i-put-it.md) が持つ。
 

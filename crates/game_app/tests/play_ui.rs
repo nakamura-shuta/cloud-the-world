@@ -28,6 +28,8 @@ mod edit;
 mod empty_frames;
 #[path = "frame_census.rs"]
 mod frame_census;
+#[path = "frame_move.rs"]
+mod frame_move;
 #[path = "held_only.rs"]
 mod held_only;
 #[path = "hud_apply.rs"]

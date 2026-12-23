@@ -240,6 +240,8 @@ impl Plugin for PlayPlugin {
             .init_resource::<ui::hud::PaletteUi>()
             .init_resource::<input::camera_pan::GestureState>()
             .init_resource::<input::camera_pan::BoardClick>()
+            .init_resource::<input::frame_grip::FrameLabels>()
+            .init_resource::<input::frame_grip::FrameGrip>()
             .init_resource::<input::gesture::UiPanels>()
             .init_resource::<input::camera_pan::FocusRequest>()
             .init_resource::<input::wiring::LinkHint>()
@@ -320,6 +322,7 @@ impl Plugin for PlayPlugin {
                     // 離す前の理由（docs/72 順2）。枠の名前より後——重なったら、いま要る字を上に
                     rendering::drop_label::draw_drop_label
                         .after(rendering::enclosures::draw_enclosure_labels),
+                    input::frame_grip::show_grip.after(ui::hud::ui),
                     // 帯の窓（docs/36 §3.1）。`hud` が開閉を扱った後に描く。名前の窓が先
                     placement::answer_name_place.after(ui::hud::ui),
                     // 配置と移動で1本——窓が1つなので読み手も1つ（2本だと片方が相手の窓を閉じる）
@@ -384,6 +387,8 @@ impl Plugin for PlayPlugin {
                         input::camera_pan::run_focus,
                         input::camera_pan::pan_input
                             .after(input::wiring::link_input)
+                            // 名札を掴んだかは、ここで決めて同じフレームに渡す（docs/72 §13.3）
+                            .before(placement::drag_and_select)
                             .before(placement::place_or_remove)
                             .before(placement::select_during_run),
                         input::wiring::prune_selected_edge,

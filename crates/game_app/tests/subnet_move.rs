@@ -16,8 +16,9 @@ use game_app::iac::build::{Layout, WiringPolicy, build_board};
 use game_app::iac::import::import_cfn_template;
 use game_app::play::design::city::CityGraph;
 use game_app::play::design::document::IaCState;
+use game_app::play::placement::carry::Load;
 use game_app::play::placement::subnet_move_window::{self, PendingMove};
-use game_app::play::rendering::enclosures;
+use game_app::play::rendering::enclosures::{self, Moved};
 
 use iac_core::cfn::{CfnValue, LogicalId};
 use iac_core::subnet_move::{DropOutcome, decide};
@@ -653,8 +654,7 @@ mod overlap {
     #[test]
     fn moving_a_building_into_another_vpc_area_worsens_the_reading() {
         let proj = game_app::play::rendering::board_view::BoardProjection::default();
-        let (city, iac, doc) = setup();
-        let occupied: BTreeSet<(i32, i32)> = city.pos.values().copied().collect();
+        let (city, iac, _doc) = setup();
         let shown = current(&city, &proj, &iac);
         // もう一方の VPC の枠の中のマスを探す
         let other = shown
@@ -666,16 +666,13 @@ mod overlap {
             (other.rect.min.1 + other.rect.max.1) / 2,
         );
         assert!(
-            worsening_clash(
-                &doc.resources,
-                &occupied,
-                cells(&city, &iac),
-                &id("WebA"),
-                inside,
-                // 別 VPC なので所属は変わらない（移動そのものが拒否される）
+            worsening_clash(&Moved::of(
+                &city,
+                &proj,
+                &iac,
+                &Load::building(iac.bindings.owner_of(&id("WebA")).unwrap(), inside), // 別 VPC なので所属は変わらない（移動そのものが拒否される）
                 None,
-                proj.empty_seats.here()
-            )
+            ))
             .is_some(),
             "別の VPC の枠へ入れても重なりが増えないと判定している"
         );
@@ -685,8 +682,7 @@ mod overlap {
     #[test]
     fn a_small_move_inside_the_same_subnet_is_not_refused() {
         let proj = game_app::play::rendering::board_view::BoardProjection::default();
-        let (city, iac, doc) = setup();
-        let occupied: BTreeSet<(i32, i32)> = city.pos.values().copied().collect();
+        let (city, iac, _doc) = setup();
         let node = iac.bindings.owner_of(&id("WebA")).unwrap();
         let at = proj.display_pos(&city, node).unwrap();
         // 自分の Subnet の枠の中へ1マスずらす
@@ -694,16 +690,13 @@ mod overlap {
         let mine = shown.iter().find(|p| p.id == id("SubnetA")).unwrap();
         let next = (at.0, (at.1 + 1).min(mine.rect.max.1));
         assert!(
-            worsening_clash(
-                &doc.resources,
-                &occupied,
-                cells(&city, &iac),
-                &id("WebA"),
-                next,
-                // 同じ Subnet の中なので所属は変わらない
+            worsening_clash(&Moved::of(
+                &city,
+                &proj,
+                &iac,
+                &Load::building(node, next), // 同じ Subnet の中なので所属は変わらない
                 None,
-                proj.empty_seats.here()
-            )
+            ))
             .is_none(),
             "同じ Subnet の中で動かしただけで止めている"
         );
@@ -798,7 +791,7 @@ mod overlap {
 /// 新しく置いた建物（どの Subnet にも属さない）を Subnet の枠へ入れる（docs/28 §4.2）。
 ///
 /// `Loose` → Subnet の道は在る（`can_move` はいま値が入っているかを見ない・`plan` は
-/// `from: None` を通す）。詰まりうるのは幾何の門（`refuses_overlap`）——枠の中の空きマスは
+/// `from: None` を通す）。詰まりうるのは幾何の門（`enclosures::worsening_clash`）——枠の中の空きマスは
 /// 余白の輪の上にあり、落とすと枠が1マス広がって、隣に触れる側では断られる。
 /// 「触れない側なら通る」を固定する。
 mod loose_to_subnet {
@@ -819,17 +812,6 @@ mod loose_to_subnet {
     ) -> Sorted {
         let proj = game_app::play::rendering::board_view::BoardProjection::default();
         let rect = shown.iter().find(|p| p.id == *target).unwrap().rect;
-        let occupied: std::collections::BTreeSet<(i32, i32)> = city
-            .graph
-            .nodes()
-            .iter()
-            .filter(|n| proj.is_shown(n.id))
-            .filter_map(|n| proj.display_pos(city, n.id))
-            .collect();
-        let before = |i: &LogicalId| {
-            let node = iac.bindings.owner_of(i)?;
-            proj.is_shown(node).then(|| proj.display_pos(city, node))?
-        };
         let (mut ok, mut refused) = (Vec::new(), Vec::new());
         for y in rect.min.1..=rect.max.1 {
             for x in rect.min.0..=rect.max.0 {
@@ -842,16 +824,14 @@ mod loose_to_subnet {
                 if enclosures::subnet_at(shown, cell).map(|p| &p.id) != Some(target) {
                     continue;
                 }
-                // 本番と同じ門（`placement::refuses_overlap` が読むのと同じ1本）
-                if enclosures::worsening_clash(
-                    iac.resources(),
-                    &occupied,
-                    before,
-                    who,
-                    cell,
-                    Some(target),
-                    proj.empty_seats.here(),
-                )
+                // 本番と同じ門（`placement::judge_move` が読むのと同じ1本）
+                if enclosures::worsening_clash(&Moved::of(
+                    city,
+                    &proj,
+                    iac,
+                    &Load::building(iac.bindings.owner_of(who).unwrap(), cell),
+                    Some((who, target)),
+                ))
                 .is_some()
                 {
                     refused.push(cell);
@@ -954,20 +934,12 @@ mod loose_to_subnet {
 /// 動かせることだけを見る（どこへ動かせるかは構成によって変わってよい）。
 mod can_still_move {
     use super::*;
-    use std::collections::BTreeSet;
 
     #[test]
     fn no_building_is_frozen_in_place() {
         let proj = game_app::play::rendering::board_view::BoardProjection::default();
         for fixture in ["enclosure-demo.json", "two-vpcs-demo.json"] {
             let (city, iac) = board_of_fixture(fixture);
-            let occupied: BTreeSet<(i32, i32)> = city
-                .graph
-                .nodes()
-                .iter()
-                .filter(|n| proj.is_shown(n.id))
-                .filter_map(|n| proj.display_pos(&city, n.id))
-                .collect();
             let before = |i: &LogicalId| {
                 let node = iac.bindings.owner_of(i)?;
                 proj.is_shown(node).then(|| proj.display_pos(&city, node))?
@@ -1006,15 +978,13 @@ mod can_still_move {
                             DropOutcome::Confirm(_)
                         )
                     });
-                    enclosures::worsening_clash(
-                        iac.resources(),
-                        &occupied,
-                        before,
-                        id,
-                        **c,
-                        into,
-                        proj.empty_seats.here(),
-                    )
+                    enclosures::worsening_clash(&Moved::of(
+                        &city,
+                        &proj,
+                        &iac,
+                        &Load::building(iac.bindings.owner_of(id).unwrap(), **c),
+                        into.map(|to| (id, to)),
+                    ))
                     .is_none()
                 });
                 assert!(
@@ -1036,23 +1006,11 @@ mod can_still_move {
 mod refusal_message {
     use super::*;
     use game_app::play::rendering::enclosures::{Clash, worsening_clash};
-    use std::collections::BTreeSet;
 
     /// その盤面で起きうる拒否を全部集める。
     fn all_refusals(fixture: &str) -> Vec<Clash> {
         let proj = game_app::play::rendering::board_view::BoardProjection::default();
         let (city, iac) = board_of_fixture(fixture);
-        let occupied: BTreeSet<(i32, i32)> = city
-            .graph
-            .nodes()
-            .iter()
-            .filter(|n| proj.is_shown(n.id))
-            .filter_map(|n| proj.display_pos(&city, n.id))
-            .collect();
-        let before = |i: &LogicalId| {
-            let node = iac.bindings.owner_of(i)?;
-            proj.is_shown(node).then(|| proj.display_pos(&city, node))?
-        };
         let shown = enclosures::current(&city, &proj, &iac);
         let ids: Vec<LogicalId> = iac
             .resources()
@@ -1077,15 +1035,13 @@ mod refusal_message {
                             DropOutcome::Confirm(_)
                         )
                     });
-                    if let Some(c) = worsening_clash(
-                        iac.resources(),
-                        &occupied,
-                        before,
-                        id,
-                        cell,
-                        into,
-                        proj.empty_seats.here(),
-                    ) {
+                    if let Some(c) = worsening_clash(&Moved::of(
+                        &city,
+                        &proj,
+                        &iac,
+                        &Load::building(iac.bindings.owner_of(id).unwrap(), cell),
+                        into.map(|to| (id, to)),
+                    )) {
                         out.push(c);
                     }
                 }
@@ -1219,26 +1175,13 @@ mod moving_between_subnets {
         );
 
         // ② 幾何の門が断らない
-        let occupied: std::collections::BTreeSet<(i32, i32)> = city
-            .graph
-            .nodes()
-            .iter()
-            .filter(|n| proj.is_shown(n.id))
-            .filter_map(|n| proj.display_pos(&city, n.id))
-            .collect();
-        let at = |i: &LogicalId| {
-            let node = iac.bindings.owner_of(i)?;
-            proj.is_shown(node).then(|| proj.display_pos(&city, node))?
-        };
-        let clash = enclosures::worsening_clash(
-            iac.resources(),
-            &occupied,
-            at,
-            &logical,
-            target,
-            landed.as_ref(),
-            proj.empty_seats.here(),
-        );
+        let clash = enclosures::worsening_clash(&Moved::of(
+            &city,
+            &proj,
+            &iac,
+            &Load::building(iac.bindings.owner_of(&logical).unwrap(), target),
+            landed.as_ref().map(|to| (&logical, to)),
+        ));
         assert!(
             clash.is_none(),
             "幾何の門が Subnet 間の移動を断っている: {:?}",
@@ -1336,7 +1279,6 @@ mod a_stretched_frame_is_not_a_dead_end {
     use super::*;
     use game_app::iac::author::{SANDBOX_PUBLIC_SUBNET, place, sandbox_network};
     use sim_core::catalog::ServiceRef;
-    use std::collections::BTreeSet;
 
     #[test]
     fn a_building_placed_far_away_can_still_be_moved_back() {
@@ -1368,17 +1310,6 @@ mod a_stretched_frame_is_not_a_dead_end {
         let far = far.expect("正本のリソースが無い");
 
         let shown = enclosures::current(&city, &proj, &iac);
-        let occupied: BTreeSet<(i32, i32)> = city
-            .graph
-            .nodes()
-            .iter()
-            .filter(|n| proj.is_shown(n.id))
-            .filter_map(|n| proj.display_pos(&city, n.id))
-            .collect();
-        let at = |i: &LogicalId| {
-            let n = iac.bindings.owner_of(i)?;
-            proj.is_shown(n).then(|| proj.display_pos(&city, n))?
-        };
         // 盤面のどこへでも動かせるかを数える
         let (mut movable, mut refused) = (0, 0);
         for y in 0..game_app::play::design::city::GRID_H {
@@ -1396,15 +1327,13 @@ mod a_stretched_frame_is_not_a_dead_end {
                         DropOutcome::Confirm(_)
                     )
                 });
-                match enclosures::worsening_clash(
-                    iac.resources(),
-                    &occupied,
-                    at,
-                    &far,
-                    cell,
-                    moving,
-                    proj.empty_seats.here(),
-                ) {
+                match enclosures::worsening_clash(&Moved::of(
+                    &city,
+                    &proj,
+                    &iac,
+                    &Load::building(iac.bindings.owner_of(&far).unwrap(), cell),
+                    moving.map(|to| (&far, to)),
+                )) {
                     Some(_) => refused += 1,
                     None => movable += 1,
                 }

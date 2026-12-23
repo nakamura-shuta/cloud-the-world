@@ -2,5 +2,6 @@
 
 pub mod camera_pan;
 pub mod controls;
+pub mod frame_grip;
 pub mod gesture;
 pub mod wiring;

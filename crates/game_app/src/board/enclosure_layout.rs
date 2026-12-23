@@ -46,6 +46,15 @@ impl CellRect {
         }
     }
 
+    /// `from` のマスが `to` へ来るだけ、ずらす
+    pub fn moved(self, from: (i32, i32), to: (i32, i32)) -> Self {
+        let there = |c: (i32, i32)| (c.0 + to.0 - from.0, c.1 + to.1 - from.1);
+        Self {
+            min: there(self.min),
+            max: there(self.max),
+        }
+    }
+
     pub fn contains(&self, at: (i32, i32)) -> bool {
         (self.min.0..=self.max.0).contains(&at.0) && (self.min.1..=self.max.1).contains(&at.1)
     }

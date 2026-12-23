@@ -24,6 +24,7 @@ use crate::board::enclosure_layout::{
     CellRect, PlacedEnclosure, SUBNET_GAP, VPC_GAP, bounding_box, empty_slot_order, layout,
 };
 use crate::play::design::city::{GRID_H, GRID_W, cell_corner_to_world};
+use crate::play::placement::carry::{Held, Load};
 
 /// いまの地面に出す囲いと、その矩形（純関数）。
 ///
@@ -66,6 +67,8 @@ type Seats = BTreeMap<LogicalId, (i32, i32)>;
 pub struct Seating {
     seats: Seats,
     of: Option<Contents>,
+    /// 選び直さずに使う席。運んでいる空の枠だけが入り、決めた後は空に戻る（[`Moved::of`]）
+    carried: BTreeSet<LogicalId>,
 }
 
 impl Seating {
@@ -73,11 +76,15 @@ impl Seating {
     pub(crate) const NONE: Self = Self {
         seats: Seats::new(),
         of: None,
+        carried: BTreeSet::new(),
     };
 
     /// この席から始める（盤面と突き合わせるのは次に決めるとき）
     pub(crate) fn starting_at(seats: BTreeMap<LogicalId, (i32, i32)>) -> Self {
-        Self { seats, of: None }
+        Self {
+            seats,
+            ..Self::NONE
+        }
     }
 
     /// 席を持っている空の囲い
@@ -229,7 +236,7 @@ fn shown_of(
     let seats = if was.of.as_ref() == Some(&now) {
         was.seats.clone()
     } else {
-        empty_seats(&now, &was.seats)
+        empty_seats(&now, was)
     };
     let rects = on_board(layout(&now.here, &now.cells, &now.vpc_cells, |e| {
         seat_of(&seats, e)
@@ -241,6 +248,7 @@ fn shown_of(
         seating: Seating {
             seats,
             of: Some(now),
+            carried: BTreeSet::new(),
         },
     }
 }
@@ -257,6 +265,8 @@ fn seat_of(seats: &BTreeMap<LogicalId, (i32, i32)>, e: &Enclosure) -> (i32, i32)
 /// - 前の席（`was`）で読み違えが増えないなら、動かさない。増えるなら、前の席からいちばん近い所へずらす。
 /// - 前の席が無ければ、同じ VPC の建物の近くに、空の枠どうしは寄せて取る（[`seat_order`]）。
 /// - 前の席がある囲いから先に決める——後から空になった囲いに、前から居る囲いを押しのけさせない。
+/// - 運んでいる枠の席は、どれよりも先に、選び直さずそのまま使う——ずらすと、断る本当の理由（隣の枠と
+///   重なる・よその建物を囲む）が隠れる。可否は [`Moved`] を読む側が決める。
 /// - 候補の矩形をここで組み立てない。候補を [`layout`] へ渡し、出てきた矩形で判定する
 ///   ——空の Subnet の親 VPC はさらに広がるので、最終レイアウトを見ないと親どうしの重なりが
 ///   分からない。余白の取り方は `layout` の1か所だけ。
@@ -265,7 +275,7 @@ fn seat_of(seats: &BTreeMap<LogicalId, (i32, i32)>, e: &Enclosure) -> (i32, i32)
 /// - 見る範囲は [`Reading::FramesAndStrangers`]（囲ってしまう嘘は重ならなくても起きる・§4.5）。
 /// - どこに置いても増えるなら、増え方がいちばん少ない所へ置く。
 /// - 同じ盤面と同じ前の席からは、同じ答えになる。
-fn empty_seats(now: &Contents, was: &Seats) -> Seats {
+fn empty_seats(now: &Contents, was: &Seating) -> Seats {
     let Contents {
         here,
         occupied,
@@ -276,11 +286,15 @@ fn empty_seats(now: &Contents, was: &Seats) -> Seats {
         .iter()
         .map(|e| e.id.clone())
         .collect();
-    order.sort_by_key(|id| !was.contains_key(id));
+    order.sort_by_key(|id| (!was.carried.contains(id), !was.seats.contains_key(id)));
     let parents = parent_links(here);
     let own = own_cells(here, cells, vpc_cells);
     let mut seats = Seats::new();
     for (i, who) in order.iter().enumerate() {
+        if let Some(at) = was.seats.get(who).filter(|_| was.carried.contains(who)) {
+            seats.insert(who.clone(), *at);
+            continue;
+        }
         // まだ席の決まっていない囲いは判定から外す——仮の席と重なるだけで候補が落ちる
         let pending = &order[i + 1..];
         let with_me = settled(here, &order, pending, vpc_cells);
@@ -318,7 +332,7 @@ fn empty_seats(now: &Contents, was: &Seats) -> Seats {
             );
             (misread.saturating_sub(base), clipped)
         };
-        let before = was.get(who).copied();
+        let before = was.seats.get(who).copied();
         let near = || seat_order(before, &around(who, now, &parents, &seats));
         let tries = before
             .into_iter()
@@ -640,51 +654,80 @@ fn clamped(r: CellRect) -> CellRect {
     }
 }
 
-/// この移動で読み違えが増えるなら、その代表を1件返す（純関数・docs/28 §4.2.3・docs/32）。
+/// 荷物を動かす前と、動かした後の囲い（docs/72 §13）。
+pub struct Moved {
+    now: (Shown, BTreeSet<(i32, i32)>),
+    then: (Shown, BTreeSet<(i32, i32)>),
+}
+
+impl Moved {
+    /// `to` は動かした先の荷物。
+    ///
+    /// `into` は `(建物, 移した先の Subnet)`。所属も変わる移動（囲いをまたぐ）で渡す——渡さないと、
+    /// 親の VPC・兄弟の Subnet との重なりを見落とす。
+    pub fn of(
+        city: &crate::play::design::city::CityGraph,
+        proj: &crate::play::rendering::board_view::BoardProjection,
+        iac: &crate::play::design::document::IaCState,
+        to: &Load,
+        into: Option<(&LogicalId, &LogicalId)>,
+    ) -> Self {
+        let mut from = proj.empty_seats.here().clone();
+        from.seats
+            .extend(to.seats.iter().map(|(id, at)| (id.clone(), *at)));
+        from.carried = to.seats.keys().cloned().collect();
+        Self {
+            now: now_shown(city, proj, iac),
+            then: shown_with(city, proj, iac, &to.nodes, into, &from),
+        }
+    }
+
+    /// 動かした後の、空の囲いの席
+    pub(crate) fn seating(self) -> Seating {
+        self.then.0.seating
+    }
+}
+
+/// 動かすと読み違えが増えるなら、その代表を1件返す（docs/28 §4.2.3・docs/32）。
 ///
 /// 取り込みの席配りは重ならないよう保証するが、手で動かすとその保証が消えるので、ここで止める。
-/// `after` は移した後の表示座標。所属は正本のまま（`props`）で、動くのは座標だけ。
 ///
-/// - 断るのは `misreadings`（見る範囲は `Reading::Frames`）の件数が増えたときだけ
-///   ——取り込んだ時点で既に読み違えている構成もあり、ぶつかる相手が入れ替わっただけの移動まで
-///   止めると、直せない盤面に閉じ込める。この「入れ替わり」の枝は、同梱フィクスチャに実例が無く
-///   試験で固定できていない。
-/// - 返す [`Clash`] は増加を説明する代表1件で、増えた組の全部でも唯一の原因でもない。
-pub fn worsening_clash(
-    props: &IaCProperties,
-    occupied: &BTreeSet<(i32, i32)>,
-    before: impl Fn(&LogicalId) -> Option<(i32, i32)>,
-    moved: &LogicalId,
-    after: (i32, i32),
-    // 所属も変わるなら渡す（囲いをまたぐ移動）——渡さないと、親の VPC・兄弟の Subnet との重なりを見落とす
-    into: Option<&LogicalId>,
-    // いま見えている空の囲いの席——渡さないと、見えていない並びで可否を決める
-    seating: &Seating,
-) -> Option<Clash> {
-    let now = shown_of(props, &before, occupied, None, seating);
-    // 元のマスは空く——残すと、出て行った建物を「他人」と数えて席を避ける
-    let mut then_occupied = occupied.clone();
-    if let Some(from) = before(moved) {
-        then_occupied.remove(&from);
-    }
-    then_occupied.insert(after);
-    let then = shown_of(
-        props,
-        |id| {
-            if id == moved { Some(after) } else { before(id) }
-        },
-        &then_occupied,
-        into.map(|to| (moved, to)),
-        seating,
-    );
+/// 断るのは `misreadings`（見る範囲は `Reading::Frames`）の件数が増えたときだけ——取り込んだ時点で
+/// 既に読み違えている構成もあり、ぶつかる相手が入れ替わっただけの移動まで止めると、直せない盤面に
+/// 閉じ込める。この「入れ替わり」の枝は、同梱フィクスチャに実例が無く試験で固定できていない。
+pub fn worsening_clash(moved: &Moved) -> Option<Clash> {
+    let count = |(shown, occupied): &(Shown, _)| shown.misreadings(occupied, Reading::Frames);
     // 断るかどうかは件数で決める（組の差だけで判断しない・docs/28 §4.2.3）
-    if then.misreadings(&then_occupied, Reading::Frames)
-        <= now.misreadings(occupied, Reading::Frames)
-    {
+    if count(&moved.then) <= count(&moved.now) {
         return None;
     }
-    // 増えたぶんの組を1つ取って、理由に相手の名前を出す（docs/32 §2.1）。
-    // 増えた以上新しい組は在るはずで、`?` は「断らない」側へ倒す保険
+    new_clash(&moved.now.0, &moved.then.0)
+}
+
+/// 枠ごと運ぶときだけの、断る理由（docs/72 §13.4）。荷物に枠が無ければ、いつも `None`。
+///
+/// 1棟のときは、よその建物を囲んでも断らない（[`Reading::Frames`]）——属する枠は必ず伸びるから。
+/// 枠ごとなら大きさが変わらないので、避けられる。
+pub(crate) fn breaks_the_frame(moved: &Moved, to: &Load) -> Option<String> {
+    let enclosed = |(shown, occupied): &(Shown, BTreeSet<(i32, i32)>), id: &LogicalId| {
+        let this: Vec<_> = (shown.rects.iter())
+            .filter(|p| p.id == *id)
+            .cloned()
+            .collect();
+        strangers(&this, occupied, &shown.own)
+    };
+    let worse = |id: &&LogicalId| enclosed(&moved.then, id) > enclosed(&moved.now, id);
+    let id = to.frames.iter().find(worse)?;
+    Some(format!(
+        "ここへ動かすと、{id} の枠がよその建物を囲みます。別の位置へ落としてください"
+    ))
+}
+
+/// 増えたぶんの組を1つ取って、理由に相手の名前を出す（docs/32 §2.1）。増加を説明する代表で、
+/// 増えた組の全部でも唯一の原因でもない。
+///
+/// 増えた以上新しい組は在るはずで、`?` は「断らない」側へ倒す保険。
+fn new_clash(now: &Shown, then: &Shown) -> Option<Clash> {
     let was = clashing_pairs(&now.rects, &now.parents);
     let (a, b) = clashing_pairs(&then.rects, &then.parents)
         .into_iter()
@@ -886,28 +929,7 @@ pub(crate) fn placing_worsens_clash(
     {
         return None;
     }
-    let was = clashing_pairs(&before.rects, &before.parents);
-    let (a, b) = clashing_pairs(&after.rects, &after.parents)
-        .into_iter()
-        .find(|pair| !was.contains(pair))?;
-    let vpc_of = |id: &LogicalId| -> Option<LogicalId> {
-        after
-            .rects
-            .iter()
-            .find(|p| p.id == *id)
-            .and_then(|p| match p.kind {
-                EnclosureKind::Vpc => Some(p.id.clone()),
-                EnclosureKind::Subnet => after.parents.get(id).cloned(),
-            })
-    };
-    let across_vpcs = match (vpc_of(&a), vpc_of(&b)) {
-        (Some(x), Some(y)) => x != y,
-        _ => false,
-    };
-    Some(Clash {
-        between: (a, b),
-        across_vpcs,
-    })
+    new_clash(&before, &after)
 }
 
 /// これから置く建物の入り先（ゴーストが出ている間だけ・docs/36）。
@@ -1004,10 +1026,10 @@ pub fn draw_enclosures(
     // 断られるマスでは、落とし先の強調を出さない（docs/39 §4 の C）
     let is_refused = forecast.is_refused();
     // 落ちる先の枠を光らせる（docs/28 §4.2.2）——落とし先の判定と同じ `subnet_at` から引く
+    let held = drag.0.as_ref().filter(|d| d.dragging);
     let target = allowed(is_refused, {
-        drag.0
-            .as_ref()
-            .filter(|d| d.dragging)
+        // 枠ごと運ぶときは、どこへ下ろしても所属が変わらない（docs/72 §13.1）
+        held.filter(|d| matches!(d.held, Held::Building(_)))
             .and_then(|d| d.hover)
             .and_then(|at| subnet_at(&shown, at))
             .map(|p| p.id.clone())
@@ -1020,21 +1042,28 @@ pub fn draw_enclosures(
             )
     });
 
-    // 下りるマスを縁取る——断られるなら赤（docs/39 §4 の C）、それ以外は落とし先の白（docs/72 順2）。
+    // 下りるマス（枠ごと運ぶときは、枠の大きさ）を縁取る——断られるなら赤（docs/39 §4 の C）、それ以外は落とし先の白（docs/72 順2）。
     // これから置くときの白は要らない（ゴーストがそのマスに出ている）
-    let carrying = drag.0.as_ref().is_some_and(|d| d.dragging);
+    let landing = |at| match held.map(|d| (&d.held, d.home)) {
+        Some((Held::Frame(id), home)) => {
+            let frame = shown.iter().find(|p| p.id == *id)?;
+            Some(clamped(frame.rect.moved(home, at)))
+        }
+        _ => Some(CellRect::cell(at)),
+    };
     if let Some(at) = forecast.now.as_ref().and_then(|f| f.at)
-        && (is_refused || carrying)
+        && (is_refused || held.is_some())
+        && let Some(rect) = landing(at)
     {
         let color = if is_refused { REFUSED } else { HIGHLIGHT };
-        let c = corners(CellRect::cell(at));
+        let c = corners(rect);
         for i in 0..4 {
             commands.spawn(line_sprite(c[i], c[(i + 1) % 4], color));
         }
     }
 
     for p in &shown {
-        let c = corners(p.rect);
+        let c = corners(p.rect).map(|at| at + proj.frame_off(&p.id));
         let lit = target.as_ref() == Some(&p.id);
         let color = if lit { HIGHLIGHT } else { color_of(p.kind) };
         for i in 0..4 {
@@ -1103,7 +1132,7 @@ pub fn current(
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
 ) -> Vec<PlacedEnclosure> {
-    now_shown(city, proj, iac).rects
+    now_shown(city, proj, iac).0.rects
 }
 
 /// 建物を `cells` へ動かしたときの、空の囲いの席と読み違えの数（docs/72 §11）。
@@ -1116,7 +1145,7 @@ pub(crate) fn if_moved(
     cells: &BTreeMap<sim_core::NodeId, (i32, i32)>,
     from: &Seating,
 ) -> (Seating, usize) {
-    let (shown, occupied) = shown_with(city, proj, iac, cells, from);
+    let (shown, occupied) = shown_with(city, proj, iac, cells, None, from);
     let misread = shown.misreadings(&occupied, Reading::FramesAndStrangers);
     (shown.seating, misread)
 }
@@ -1127,7 +1156,7 @@ pub(crate) fn misread_now(
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
 ) -> usize {
-    let (shown, occupied) = shown_with(city, proj, iac, &BTreeMap::new(), proj.empty_seats.here());
+    let (shown, occupied) = now_shown(city, proj, iac);
     shown.misreadings(&occupied, Reading::FramesAndStrangers)
 }
 
@@ -1139,23 +1168,55 @@ pub(crate) fn seating_now(
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
 ) -> Seating {
-    now_shown(city, proj, iac).seating
+    now_shown(city, proj, iac).0.seating
+}
+
+/// 枠 `id` と一緒に動くもの（docs/72 §13）。いま見えていない枠は `None`。
+///
+/// 「この枠のもの」は、枠を描くのと同じ [`own_cells`] から取る——別に数えると、枠の中に見えるのに
+/// 付いてこない建物が出る。
+pub(crate) fn load_of(
+    city: &crate::play::design::city::CityGraph,
+    proj: &crate::play::rendering::board_view::BoardProjection,
+    iac: &crate::play::design::document::IaCState,
+    id: &LogicalId,
+) -> Option<Load> {
+    let (shown, _) = now_shown(city, proj, iac);
+    let own = shown.own.get(id)?;
+    let inside = shown.parents.iter().filter(|(_, vpc)| *vpc == id);
+    let frames: BTreeSet<LogicalId> = inside.map(|(c, _)| c).chain([id]).cloned().collect();
+    let nodes = (city.graph.nodes().iter())
+        .filter(|n| proj.is_shown(n.id))
+        .filter_map(|n| Some((n.id, proj.enclosure_cell(city, n.id)?)))
+        .filter(|(_, cell)| own.contains(cell))
+        .collect();
+    let seats = (shown.seating.seats.into_iter())
+        .filter(|(empty, _)| frames.contains(empty))
+        .collect();
+    Some(Load {
+        nodes,
+        seats,
+        frames,
+    })
 }
 
 fn now_shown(
     city: &crate::play::design::city::CityGraph,
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
-) -> Shown {
-    shown_with(city, proj, iac, &BTreeMap::new(), proj.empty_seats.here()).0
+) -> (Shown, BTreeSet<(i32, i32)>) {
+    let seats = proj.empty_seats.here();
+    shown_with(city, proj, iac, &BTreeMap::new(), None, seats)
 }
 
-/// `moved` の建物がそのマスに居るとして、`was` を前の席に描く囲いと、建物の居るマス
+/// `moved` の建物がそのマスに居て、`into` の所属に変わったとして、`was` を前の席に描く囲いと、
+/// 建物の居るマス
 fn shown_with(
     city: &crate::play::design::city::CityGraph,
     proj: &crate::play::rendering::board_view::BoardProjection,
     iac: &crate::play::design::document::IaCState,
     moved: &BTreeMap<sim_core::NodeId, (i32, i32)>,
+    into: Option<(&LogicalId, &LogicalId)>,
     was: &Seating,
 ) -> (Shown, BTreeSet<(i32, i32)>) {
     // 仮位置は混ぜない（`enclosure_cell`・docs/59 §18.6）
@@ -1179,7 +1240,7 @@ fn shown_with(
             proj.is_shown(node).then(|| cell_of(node))?
         },
         &occupied,
-        None,
+        into,
         was,
     );
     (shown, occupied)
@@ -1198,7 +1259,10 @@ pub fn draw_enclosure_labels(
     forecast: Res<crate::play::placement::DropForecast>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     panels: Res<crate::play::input::gesture::UiPanels>,
+    mut labels: ResMut<crate::play::input::frame_grip::FrameLabels>,
 ) -> Result {
+    // 描かないフレームに残すと、見えない名札を掴める
+    labels.0.clear();
     if !matches!(*view, super::board_view::BoardView::Region(_)) {
         return Ok(());
     }
@@ -1214,6 +1278,11 @@ pub fn draw_enclosure_labels(
         forecast.is_refused(),
         placing_into(&shown, &enclosures_of(iac.resources()), &aim),
     );
+    // ワールドでのずれを、画面でのずれに直す
+    let on_screen = |off: Vec2| {
+        let to = |at: Vec2| cam.world_to_viewport(cam_tf, at.extend(0.0)).ok();
+        (to(off).zip(to(Vec2::ZERO))).map_or(Vec2::ZERO, |(a, b)| a - b)
+    };
     // 置き場所は `enclosure_labels::place` が決める——ここで重なりを計算すると、判定が2か所になる
     let mut wanted: Vec<super::enclosure_labels::Label> = Vec::with_capacity(shown.len());
     for p in &shown {
@@ -1278,20 +1347,30 @@ pub fn draw_enclosure_labels(
                     .size()
                     .x
             };
-            let placed = super::enclosure_labels::place(&wanted, measure);
+            let placed = super::enclosure_labels::place(&wanted, measure)
+                .into_iter()
+                .map(|p| {
+                    let off = on_screen(proj.frame_off(&p.id));
+                    p.moved((off.x, off.y))
+                })
+                .collect::<Vec<_>>();
+            let plate = |r: super::enclosure_labels::ScreenRect| {
+                egui::Rect::from_min_max(egui::pos2(r.min.0, r.min.1), egui::pos2(r.max.0, r.max.1))
+                    .expand2(egui::vec2(3.0, 1.0))
+            };
             for p in &placed {
                 // 字の下に背板を敷く——Subnet のラベルは手前の背高の建物と重なり、字と絵が混ざる。
                 // 建物を避けて動かすと自分の枠から離れるので、逃がさず敷く。
                 // 矩形は `place` が決めたものを使う（重なり判定と描く場所を揃える）
-                ui.painter().rect_filled(
-                    egui::Rect::from_min_max(
-                        egui::pos2(p.rect.min.0, p.rect.min.1),
-                        egui::pos2(p.rect.max.0, p.rect.max.1),
-                    )
-                    .expand2(egui::vec2(3.0, 1.0)),
-                    2.0,
-                    egui::Color32::from_black_alpha(190),
-                );
+                ui.painter()
+                    .rect_filled(plate(p.rect), 2.0, egui::Color32::from_black_alpha(190));
+                // 掴めるのは見えている背板だけ（docs/72 §13.3）
+                let seen = plate(p.rect).intersect(ui.clip_rect());
+                if seen.is_positive() {
+                    let (min, max) = (seen.min, seen.max);
+                    let rect = bevy::math::Rect::new(min.x, min.y, max.x, max.y);
+                    labels.0.push((p.id.clone(), rect));
+                }
                 ui.painter().text(
                     egui::pos2(p.at.0, p.at.1),
                     egui::Align2::LEFT_BOTTOM,
@@ -1307,6 +1386,9 @@ pub fn draw_enclosure_labels(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::play::design::city::CityGraph;
+    use crate::play::design::document::IaCState;
+    use crate::play::rendering::board_view::{BoardProjection, EmptySeats};
     use iac_core::cfn::{CfnValue, PropertyBag};
     use iac_core::{IaCProperties, IaCResource};
 
@@ -1412,6 +1494,26 @@ mod tests {
         (p, at)
     }
 
+    /// `at` のマスに EC2 が居る盤面と、論理 ID ごとの建物
+    fn a_board(
+        props: &IaCProperties,
+        at: &BTreeMap<LogicalId, (i32, i32)>,
+    ) -> (CityGraph, IaCState, BTreeMap<LogicalId, sim_core::NodeId>) {
+        let (mut city, mut iac) = (CityGraph::default(), IaCState::default());
+        let mut doc = iac_core::IaCDocument::new(iac_core::ImportSource::CfnTemplate);
+        doc.resources = props.clone();
+        iac.document = Some(doc);
+        let nodes = at
+            .iter()
+            .map(|(id, cell)| {
+                let node = city.place(sim_core::ServiceRef::new("ec2", "t3.micro"), *cell);
+                iac.bindings.bind(node, vec![id.clone()]).unwrap();
+                (id.clone(), node)
+            })
+            .collect();
+        (city, iac, nodes)
+    }
+
     /// 動かす前の可否は、動かした後の盤面で数えたのと同じになる。
     /// 元のマスを他人の建物と数えたままだと、そこを避けて席を選び、動かせるマスを断る
     #[test]
@@ -1436,31 +1538,36 @@ mod tests {
             still(a_stretched_subnet((20, 12))),
             (crowded, start, later),
         ] {
-            let of = |at: &BTreeMap<LogicalId, (i32, i32)>, was: &Seating| {
-                let occupied = at.values().copied().collect();
-                let s = shown_of(&props, |i| at.get(i).copied(), &occupied, None, was);
-                (s.misreadings(&occupied, Reading::Frames), s.seating)
+            // 席は `start` で選び、そこから `at` へ動かした後まで持ち越す
+            let seated = |at: &BTreeMap<_, _>, was: Seating| {
+                let (city, iac, nodes) = a_board(&props, at);
+                let mut proj = BoardProjection::default();
+                proj.empty_seats = EmptySeats::remembering(was);
+                proj.empty_seats = EmptySeats::remembering(seating_now(&city, &proj, &iac));
+                (city, iac, nodes, proj)
             };
-            let (_, first) = of(&start, &Seating::NONE);
-            let (now, seating) = of(&at, &first);
-            let occupied: BTreeSet<(i32, i32)> = at.values().copied().collect();
-            for who in at.keys() {
+            let (.., first) = seated(&start, Seating::NONE);
+            let (city, iac, nodes, proj) = seated(&at, first.empty_seats.here().clone());
+            let count = |city: &CityGraph| {
+                let (shown, occupied) = now_shown(city, &proj, &iac);
+                shown.misreadings(&occupied, Reading::Frames)
+            };
+            let now = count(&city);
+            for (who, node) in &nodes {
                 for cell in (0..GRID_W).flat_map(|x| (0..GRID_H).map(move |y| (x, y))) {
-                    if occupied.contains(&cell) {
+                    if at.values().any(|c| *c == cell) {
                         continue;
                     }
-                    let said = worsening_clash(
-                        &props,
-                        &occupied,
-                        |i| at.get(i).copied(),
-                        who,
-                        cell,
+                    let said = worsening_clash(&Moved::of(
+                        &city,
+                        &proj,
+                        &iac,
+                        &Load::building(*node, cell),
                         None,
-                        &seating,
-                    );
-                    let mut moved = at.clone();
-                    moved.insert(who.clone(), cell);
-                    let (then, _) = of(&moved, &seating);
+                    ));
+                    let (mut moved, ..) = a_board(&props, &at);
+                    moved.pos.insert(*node, cell);
+                    let then = count(&moved);
                     assert_eq!(
                         said.is_some(),
                         then > now,

@@ -28,9 +28,9 @@ const HOME: &str = "ap-northeast-1";
 const AWAY: &str = "us-east-1";
 
 type Cell = (i32, i32);
-type Cells = BTreeMap<NodeId, Cell>;
+pub(super) type Cells = BTreeMap<NodeId, Cell>;
 /// 枠の名前 → 左上と右下
-type Frames = BTreeMap<String, (Cell, Cell)>;
+pub(super) type Frames = BTreeMap<String, (Cell, Cell)>;
 
 /// Subnet を持つ見本と、持たない見本
 const SAMPLES: [&str; 8] = [
@@ -94,7 +94,7 @@ fn here(s: &Census1) -> Vec<NodeId> {
         .collect()
 }
 
-fn cells(s: &Census1) -> Cells {
+pub(super) fn cells(s: &Census1) -> Cells {
     let city = s.hud.world().resource::<CityGraph>();
     city.graph
         .nodes()
@@ -104,7 +104,7 @@ fn cells(s: &Census1) -> Cells {
 }
 
 /// 見えている枠の全部
-fn frames(s: &Census1) -> Frames {
+pub(super) fn frames(s: &Census1) -> Frames {
     let w = s.hud.world();
     enclosures::current(w.resource(), w.resource(), w.resource())
         .into_iter()
@@ -146,17 +146,17 @@ fn offers(s: &mut Census1, label: &str) -> bool {
     s.hud.is_visible(label)
 }
 
-fn told(s: &Census1) -> Option<String> {
+pub(super) fn told(s: &Census1) -> Option<String> {
     let notices = s.hud.world().resource::<Notices>();
     notices.get(Topic::Board).map(|n| n.text.clone())
 }
 
-fn unsaved(s: &Census1) -> bool {
+pub(super) fn unsaved(s: &Census1) -> bool {
     s.hud.world().resource::<SandboxSaveState>().unsaved
 }
 
 /// 位置のほかの設計の全部（正本・配線と建物の中身・変更回数・シム側の上書き）
-fn design(s: &Census1) -> (String, String, u32, String) {
+pub(super) fn design(s: &Census1) -> (String, String, u32, String) {
     let w = s.hud.world();
     let city = w.resource::<CityGraph>();
     (

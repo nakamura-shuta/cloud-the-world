@@ -48,6 +48,18 @@ pub struct PlacedLabel {
     pub rect: ScreenRect,
 }
 
+impl PlacedLabel {
+    /// 枠と一緒に運ばれているぶんだけ動かす（docs/72 §13.1）。
+    ///
+    /// 置き場所を決めた後に足す——運ぶ先で [`place`] すると、通り道の名札が次々に逃げる。
+    pub fn moved(mut self, by: (f32, f32)) -> Self {
+        for at in [&mut self.at, &mut self.rect.min, &mut self.rect.max] {
+            *at = (at.0 + by.0, at.1 + by.1);
+        }
+        self
+    }
+}
+
 /// 字の高さ（`FontId::proportional(11.0)` に合わせた見積り）。
 pub const LINE_H: f32 = 13.0;
 

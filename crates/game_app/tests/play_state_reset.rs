@@ -55,6 +55,8 @@ fn app_with_leftovers() -> App {
         .init_resource::<GestureState>()
         .init_resource::<game_app::play::input::gesture::UiPanels>()
         .init_resource::<BoardClick>()
+        .init_resource::<game_app::play::input::frame_grip::FrameLabels>()
+        .init_resource::<game_app::play::input::frame_grip::FrameGrip>()
         .init_resource::<game_app::play::input::camera_pan::FocusRequest>()
         .init_resource::<game_app::play::rendering::traffic::DotSpawnAcc>()
         .init_resource::<game_app::play::rendering::traffic::CoinSpawnAcc>()
@@ -129,6 +131,16 @@ fn app_with_leftovers() -> App {
             last: bevy::math::Vec2::new(3.0, 4.0),
         };
     app.world_mut().resource_mut::<BoardClick>().0 = Some(bevy::math::Vec2::new(5.0, 6.0));
+    {
+        use game_app::play::input::frame_grip::{FrameGrip, FrameLabels};
+        let gone = iac_core::LogicalId::parse("Gone").unwrap();
+        let rect = bevy::math::Rect::new(0.0, 0.0, 9.0, 9.0);
+        app.world_mut().resource_mut::<FrameLabels>().0 = vec![(gone.clone(), rect)];
+        *app.world_mut().resource_mut::<FrameGrip>() = FrameGrip {
+            hover: true,
+            lifted: Some((gone, bevy::math::Vec2::ZERO)),
+        };
+    }
     // 書き出しの保存先と結果
     {
         let mut ex = app.world_mut().resource_mut::<ExportPathInput>();
@@ -788,6 +800,12 @@ fn re_entering_clears_the_pointer_gesture() {
         None,
         "配置のクリックが残っている"
     );
+    use game_app::play::input::frame_grip::{FrameGrip, FrameLabels};
+    assert!(
+        app.world().resource::<FrameLabels>().0.is_empty(),
+        "前の画面の名札を、同じ所で掴める"
+    );
+    assert_eq!(*app.world().resource::<FrameGrip>(), FrameGrip::default());
 }
 
 #[test]

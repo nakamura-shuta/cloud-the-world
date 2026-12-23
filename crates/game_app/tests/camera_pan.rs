@@ -341,6 +341,7 @@ fn on_empty_ground() -> PressContext {
         over_ui: false,
         wiring: false,
         on_node: false,
+        on_label: false,
         file_hovering: false,
     }
 }

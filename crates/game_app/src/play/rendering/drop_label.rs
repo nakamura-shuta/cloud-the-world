@@ -2,7 +2,8 @@
 //!
 //! 色は増やさない——断られるときだけ報せと同じ赤、それ以外は白。何も言うことが無い所では出さない。
 
-use crate::play::design::city::{CityGraph, TILE_H, cell_to_world};
+use crate::play::design::city::{TILE_H, cell_to_world};
+use crate::play::placement::carry::Held;
 use crate::play::placement::{DragState, DropForecast, Verdict};
 use bevy::prelude::*;
 use bevy_egui::egui;
@@ -12,8 +13,6 @@ const WRAP: f32 = 300.0;
 
 pub fn draw_drop_label(
     mut contexts: bevy_egui::EguiContexts,
-    city: Res<CityGraph>,
-    proj: Res<super::board_view::BoardProjection>,
     drag: Res<DragState>,
     forecast: Res<DropForecast>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
@@ -33,11 +32,12 @@ pub fn draw_drop_label(
         Verdict::Allowed { note: Some(note) } => (note.as_str(), egui::Color32::WHITE),
         Verdict::Allowed { note: None } | Verdict::Home => return Ok(()),
     };
-    // 運んでいるなら建物の足元、置く前ならそのマス
-    let carried = drag.0.as_ref().filter(|d| d.dragging);
-    let foot = match carried {
-        Some(d) => proj.drawn_at(&city, d.id).map(|(at, _)| at),
-        None => now.at.map(cell_to_world),
+    // 運んでいるなら荷物の足元、置く前ならそのマス。枠は大きく、足元の建物がカーソルから離れているので、
+    // カーソルのそばに出す
+    let foot = match (&drag.0, drag.carried()) {
+        (Some(d), Some(_)) if matches!(d.held, Held::Frame(_)) => Some(d.pointer),
+        (Some(d), Some(c)) => Some(cell_to_world(d.home) + c.by),
+        _ => now.at.map(cell_to_world),
     };
     let Some(foot) = foot else { return Ok(()) };
     let (cam, cam_tf) = camera.single()?;

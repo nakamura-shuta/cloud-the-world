@@ -960,57 +960,74 @@ fn drag_census() {
                 .id;
             (id, c.pos[&id])
         };
-        let grab = |s: &mut Census1| {
-            s.hud.world_mut().insert_resource(DragState(Some(DragInfo {
-                id: node,
-                from_cell: home,
-                press_world: cell_to_world(home),
-                foot: cell_to_world(home),
-                pointer: cell_to_world(home),
-                dragging: false,
-                hover: None,
-            })));
-            press(s.hud.world_mut(), true);
+        // 枠なら名前、建物1棟なら `None`
+        let grab_it = |s: &mut Census1, frame: Option<&str>| {
+            let w = s.hud.world_mut();
+            let grabbed = match frame {
+                Some(name) => {
+                    let mut d = DragInfo::frame(
+                        w.resource::<CityGraph>(),
+                        w.resource::<BoardProjection>(),
+                        w.resource::<IaCState>(),
+                        &iac_core::LogicalId::parse(name).unwrap(),
+                        Vec2::ZERO,
+                    )
+                    .expect("前提: 枠が見えている");
+                    d.press_world = cell_to_world(d.home);
+                    d
+                }
+                None => {
+                    let at = cell_to_world(home);
+                    DragInfo::building(node, home, at, at)
+                }
+            };
+            w.insert_resource(DragState(Some(grabbed)));
+            press(w, true);
         };
+        let grab = |s: &mut Census1| grab_it(s, None);
         let path: Vec<(i32, i32)> = (0..120)
             .map(|i| ((i * 5) % GRID_W, (i * 7 / 5) % GRID_H))
             .collect();
-        grab(&mut s);
-        *s.hud.world_mut().resource_mut::<Census>() = Census::default();
-        let (mut red, mut hovered) = (0, 0);
-        let drag: Vec<Duration> = path
-            .iter()
-            .map(|&c| {
-                point(s.hud.world_mut(), c);
-                let t = s.idle();
-                let w = s.hud.world();
-                red += usize::from(w.resource::<DropForecast>().is_refused());
-                hovered += usize::from(
-                    w.resource::<DragState>().0.as_ref().and_then(|d| d.hover) == Some(c),
-                );
-                t
-            })
-            .collect();
-        assert!(hovered > 100, "カーソルを追えていない: {hovered}/120");
-        let c = *s.hud.world().resource::<Census>();
-        spread(
-            &format!(
-                "{name}・毎フレーム別のマスへドラッグ中（赤 {red}/120・配線の作り直し {}）",
-                c.edges_rebuilt
-            ),
-            drag,
-        );
+        // 建物1棟を最後にする——下の「判定」と「離したフレーム」が、続きから測る
+        for frame in [Some("Used0"), Some("Vpc"), None] {
+            let who = frame.map_or("建物1棟".to_owned(), |f| format!("枠 {f} ごと"));
+            grab_it(&mut s, frame);
+            *s.hud.world_mut().resource_mut::<Census>() = Census::default();
+            let (mut red, mut hovered) = (0, 0);
+            let drag: Vec<Duration> = path
+                .iter()
+                .map(|&c| {
+                    point(s.hud.world_mut(), c);
+                    let t = s.idle();
+                    let w = s.hud.world();
+                    red += usize::from(w.resource::<DropForecast>().is_refused());
+                    hovered += usize::from(
+                        w.resource::<DragState>().0.as_ref().and_then(|d| d.hover) == Some(c),
+                    );
+                    t
+                })
+                .collect();
+            assert!(hovered > 100, "カーソルを追えていない: {hovered}/120");
+            let c = *s.hud.world().resource::<Census>();
+            spread(
+                &format!(
+                    "{name}・{who}・毎フレーム別のマスへドラッグ中（赤 {red}/120・配線の作り直し {}）",
+                    c.edges_rebuilt
+                ),
+                drag,
+            );
 
-        // 上は毎フレーム別のマスへ飛ぶ道筋（いちばん重い）。ふだんは、1マスの中で何フレームも動かす
-        let within: Vec<Duration> = (0..60)
-            .map(|i| {
-                let at = cell_to_world(path[7]) + Vec2::new((i % 12) as f32 - 6.0, 0.0);
-                point_at(s.hud.world_mut(), at);
-                s.idle()
-            })
-            .skip(1)
-            .collect();
-        spread(&format!("{name}・同じマスの中でドラッグ中"), within);
+            // 上は毎フレーム別のマスへ飛ぶ道筋（いちばん重い）。ふだんは、1マスの中で何フレームも動かす
+            let within: Vec<Duration> = (0..60)
+                .map(|i| {
+                    let at = cell_to_world(path[7]) + Vec2::new((i % 12) as f32 - 6.0, 0.0);
+                    point_at(s.hud.world_mut(), at);
+                    s.idle()
+                })
+                .skip(1)
+                .collect();
+            spread(&format!("{name}・{who}・同じマスの中でドラッグ中"), within);
+        }
 
         // 可否の判定1回ぶん
         let judge: Vec<Duration> = path

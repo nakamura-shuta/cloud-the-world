@@ -9,6 +9,7 @@ use bevy::prelude::*;
 use bevy_egui::egui;
 use game_app::play::design::city::{CityGraph, TILE_H, cell_to_world};
 use game_app::play::placement::DragState;
+use game_app::play::placement::carry::Held;
 use game_app::play::rendering::buildings::{
     GateSprite, NodeSprite, PermissionBadge, UnconnectedBadge,
 };
@@ -78,9 +79,13 @@ fn carry(s: &mut Census1, id: NodeId, by: Vec2) {
     s.idle();
     let held = |s: &Census1| {
         let drag = s.hud.world().resource::<DragState>();
-        drag.0.as_ref().map(|d| (d.id, d.dragging))
+        drag.0.as_ref().map(|d| (d.held.clone(), d.dragging))
     };
-    assert_eq!(held(s), Some((id, false)), "前提: 押した建物を掴めていない");
+    assert_eq!(
+        held(s),
+        Some((Held::Building(id), false)),
+        "前提: 押した建物を掴めていない"
+    );
     s.hud
         .world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
@@ -89,7 +94,7 @@ fn carry(s: &mut Census1, id: NodeId, by: Vec2) {
     s.idle();
     assert_eq!(
         held(s),
-        Some((id, true)),
+        Some((Held::Building(id), true)),
         "前提: 運んでいる状態になっていない"
     );
 }
