@@ -1,0 +1,37 @@
+# サービスプロパティ台帳（docs/15・開発計画 Dα1-1 a0）
+#
+# 目的: 実システムで設定できるプロパティを**全件洗い出し**、ゲーム内での扱いを1行ずつ決める。
+#       採用基準は「シムに効くか」ではない——実システムに在るプロパティは持つ（忠実性）。
+#
+# **このファイルは自動生成の骨＋人が埋めた判断**。再生成しても判断列は引き継がれる:
+#     aws-vault exec default -- bash tools/fetch_schemas.sh     # スキーマ取得（読み取り専用）
+#     python3 tools/property_ledger.py <schema_dir> assets/property-ledger.tsv
+#
+# 列の意味:
+#   service       ゲーム内のサービスID（catalog.ron の id）
+#   cfn_resource  対応するCFnリソース型。**1サービス=1リソースではない**（albは3つ）
+#   cfn_property  プロパティ名。`A.B` は1段展開したネスト型（CloudFrontのDistributionConfigのみ）
+#   type          スキーマ上の型。`enum(...)` はUIの選択肢にそのまま使える
+#   sensitivity   秘密の感度（docs/17 §6.1）。normal / may-secret（自由記述に秘密が混ざりうる。
+#                 マスクし通常セーブに入れない）/ has-sensitive-child（**子に感度がある**。
+#                 行は保持しその子だけ扱う。対象の子と扱いはnoteに出る）/ secret（秘密の本文。➖のみ）/
+#                 pending（未判断）
+#   flags         required / readOnly（出力値・設定不可）/ createOnly（作成時のみ変更可）/
+#                 writeOnly（読み取りで返らない）/ deprecated
+#                 ※**writeOnly は秘密情報の指標ではない**——`ApplyImmediately` や
+#                   `BlockDeviceMappings` も含まれる。秘密情報の判定はプロパティごとの判断で行う
+#   state         ✅モデル化（盤面の設計判断）/ 📦保持のみ（持つがUIは詳細）/ ➖持たない（**理由必須**）
+#   sim_effect    ✅効いている / 🔨効くはずだが未実装 / ➖効かない
+#   cdk_prop      CDK L2のprops名（**照合列**。一対一でない箇所は空欄＋noteへ）
+#   cli_flag      AWS CLIのパラメータ（同上）
+#   note          判断の理由・ネスト型の中身・誤解しやすい点（図鑑の素）
+#
+# 決めごと（docs/15）:
+#   - ➖にするのは**安全上の理由（秘密情報）に限る**。「量が多い」「効果が無い」は📦へ落とす
+#   - **readOnly は判断ではなく事実**なので**自動で📥（取り込みのみ）**が入る。
+#     実状態のimportでは値が入ってくるので保持し、入力ではないのでexportには出さない（docs/17 §2）
+#   - **deprecated は自動で決めない**（2026-07-31変更）。非推奨でも設定はできるので、
+#     テンプレートに書いてあれば往復させる必要がある。判断は tools/judgements/ に書く
+#   - ネスト型は1行として保持し概要をnoteへ。配列要素以下は再帰展開しない
+#   - 正本はCFn仕様。CDK/CLIは照合用（一対一対応しない箇所がある）
+#

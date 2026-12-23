@@ -1,0 +1,43 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "§5: Ref / GetAtt / DependsOn を第一級データとして保持できるか",
+  "Resources": {
+    "Queue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": { "QueueName": "jobs" }
+    },
+    "Bucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": { "BucketName": "assets-bucket" }
+    },
+    "Fn": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": ["Queue"],
+      "Properties": {
+        "FunctionName": "worker",
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "Role": { "Fn::GetAtt": ["Role", "Arn"] },
+        "Code": { "S3Bucket": { "Ref": "Bucket" }, "S3Key": "worker.zip" },
+        "Environment": {
+          "Variables": { "QUEUE_URL": { "Ref": "Queue" } }
+        }
+      }
+    },
+    "Role": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "lambda.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

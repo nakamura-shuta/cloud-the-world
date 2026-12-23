@@ -1,0 +1,78 @@
+[package]
+name = "game_app"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+# **結合テストを用途別の5本へ畳む**（docs/42 段1）。
+#
+# ⚠️ **`tests/*.rs` を1つずつ target にしない**——42本あると
+# **1ファイル直すたびに42回リンクする**（実測 41.4秒。docs/42 §0.7）。
+# テストの中身は各ファイルのまま `#[path]` で束ねているので、
+# ⚠️ **テストも番人も1件も減っていない**。
+#
+# ⚠️ **自動検出を切ったので、新しい `tests/*.rs` は下の root へ `mod` を足すまで走らない**
+# ——`tests/structure.rs::the_test_roots_cover_every_test_file` がそれを捕まえる。
+autotests = false
+
+# ⚠️ **`main.rs` に試験は1件も無い**（docs/42 §7.1 で実測）。
+# それでも `cargo test` は ⚠️ **70MB の実行ファイルを組んで 0件走らせていた**
+# ——1回のビルドで **12.1秒**（`--timings` 実測）。
+#
+# ⚠️ **`main.rs` に `#[test]` を書きたくなったら、まず「それは lib で書けないか」を疑う**
+# ——`main.rs` は結線だけの46行にしてある（ロジックは `lib.rs` 側）。
+[[bin]]
+name = "game_app"
+path = "src/main.rs"
+test = false
+
+[[test]]
+name = "iac_document"
+path = "tests/iac_document.rs"
+
+[[test]]
+name = "play_interaction"
+path = "tests/play_interaction.rs"
+
+[[test]]
+name = "play_ui"
+path = "tests/play_ui.rs"
+
+[[test]]
+name = "persistence"
+path = "tests/persistence.rs"
+
+[[test]]
+name = "structure"
+path = "tests/structure.rs"
+
+[dependencies]
+# **`3d` と `audio` を外す**（2026-08-05）。このゲームは2Dアイソメトリックで、
+# 3D（`bevy_pbr` / `bevy_light` / `bevy_gltf` ほか）も音声も**1行も使っていない**。
+# `Gizmos`（配線の描画）は `2d` 側に入るので残る。
+# ⚠️ `2d` 束は `scene` と `picking` を**含む**——使っていなくても落ちない（docs/11 §2.2）
+bevy = { version = "0.19.0", default-features = false, features = ["2d"] }
+bevy_egui = "0.41.1"
+sim_core = { version = "0.1.0", path = "../sim_core" }
+# インスペクタが台帳の定義（PropertyDef）とCFnの値を読む（docs/18 B4）
+iac_core = { version = "0.1.0", path = "../iac_core" }
+directories = "6.0.0"
+ron = "0.12.2"
+# 取り込み元が変わっていないかを見るためだけ（docs/17 §9.6）。
+# 変わっていたら黙って復元しない——中身が違うのに「復元しました」と出すのが最悪
+sha2 = "0.10"
+serde = { version = "1.0.229", features = ["derive"] }
+# **CFnテンプレートの読み書きはC本体（game層）の仕事**（docs/18 §2）。
+# `arbitrary_precision` は必須——無いと `1.50` が f64 経由で `1.5` になり、
+# 「必要以上に値を書き換えない」が守れない（docs/18 §3.5）
+serde_json = { version = "1.0", features = ["arbitrary_precision"] }
+
+[dev-dependencies]
+# ⚠️ **番人が既定フォントの cmap を実測するために要る**（docs/50 束2・2026-08-14）。
+#
+# ⚠️ **`bevy_egui` は `default_fonts` を既定で有効にする**ので、
+# **同梱の PixelMplus に無い字は、この crate のフォントへ落ちる**。
+# ⚠️ **「同梱フォントに在るか」だけを見ると、実際には出ている字を落とす**
+# ——**em dash は 49箇所で使われていて Ubuntu-Light に在る**。
+# ⚠️ **バージョンは `epaint` が引くものと同じ**（`Cargo.lock` が一致を保つ）。
+epaint_default_fonts = "0.35"

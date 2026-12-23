@@ -1,0 +1,47 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/28 段3の実機確認用: VPC 1つ・Subnet 3つ（うち1つは空）・建物4つ",
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": { "CidrBlock": "10.0.0.0/16" }
+    },
+    "SubnetPublic": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "SubnetPrivate": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.2.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "SubnetEmpty": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.3.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "WebA": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.small",
+        "SubnetId": { "Ref": "SubnetPublic" }
+      }
+    },
+    "WebB": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.small",
+        "SubnetId": { "Ref": "SubnetPublic" }
+      }
+    },
+    "AppA": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.medium",
+        "SubnetId": { "Ref": "SubnetPrivate" }
+      }
+    },
+    "Rt": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": { "VpcId": { "Ref": "Vpc" } }
+    }
+  }
+}

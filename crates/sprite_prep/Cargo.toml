@@ -1,0 +1,15 @@
+[package]
+name = "sprite_prep"
+version = "0.1.0"
+rust-version.workspace = true
+license.workspace = true
+edition.workspace = true
+
+# ⚠️ **試験は1件も無い**（docs/42 §7.1）——組んで0件走らせるのをやめる
+[[bin]]
+name = "sprite_prep"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+image = "0.25.10"

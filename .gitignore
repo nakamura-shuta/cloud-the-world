@@ -1,0 +1,26 @@
+# Rust
+/target/
+# ⚠️ **変異専用の成果物**（tools/mutate.py）——通常の target/ を汚さないための隔離先
+/target-mutate
+
+# AI生成の元画像（大容量）。変換後の assets/sprites/*.png のみコミットする
+/assets/sprites/raw/
+
+# Godot (experiments/ アーカイブ用。*.import と *.uid はコミットする方針)
+.godot/
+
+# macOS
+.DS_Store
+
+# 検証用サンドボックス
+.sandbox/
+
+# CFn Registry の生スキーマ（tools/fetch_schemas.sh の取得先）。
+# **台帳（assets/property-ledger.tsv）だけをコミットする**——生スキーマは
+# 数MBあり再配布の筋も良くない。台帳ヘッダに取得日時とSHA-256が入っているので、
+# 必要なら同じ手順で取り直せる（docs/14 §4.1）
+/.schemas/
+
+# Python のバイトコード（tools/ の生成スクリプト）
+__pycache__/
+*.pyc

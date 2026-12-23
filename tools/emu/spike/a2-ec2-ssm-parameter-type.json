@@ -1,0 +1,21 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "docs/70 段A: EC2 の ImageId を SSM パラメータ型の Parameters で補う（同じ公開パラメータ）",
+ "Resources": {
+  "Web": {
+   "Type": "AWS::EC2::Instance",
+   "Properties": {
+    "ImageId": {
+     "Ref": "LatestAmi"
+    },
+    "InstanceType": "t3.micro"
+   }
+  }
+ },
+ "Parameters": {
+  "LatestAmi": {
+   "Type": "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>",
+   "Default": "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
+  }
+ }
+}

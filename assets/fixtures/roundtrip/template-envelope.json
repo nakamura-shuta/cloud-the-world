@@ -1,0 +1,165 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "§5.1: Resources 以外の層。Parameters への Ref / Conditions / Outputs / Mappings / リソース属性",
+  "Metadata": {
+    "AWS::CloudFormation::Interface": {
+      "ParameterGroups": [
+        {
+          "Label": {
+            "default": "Sizing"
+          },
+          "Parameters": [
+            "QueueRetention",
+            "IsProd"
+          ]
+        }
+      ]
+    }
+  },
+  "Parameters": {
+    "QueueRetention": {
+      "Type": "Number",
+      "Default": 345600,
+      "Description": "SQS の保持期間（秒）"
+    },
+    "IsProd": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "Mappings": {
+    "RegionSettings": {
+      "ap-northeast-1": {
+        "BucketSuffix": "tokyo"
+      },
+      "us-east-1": {
+        "BucketSuffix": "virginia"
+      }
+    }
+  },
+  "Conditions": {
+    "IsProduction": {
+      "Fn::Equals": [
+        {
+          "Ref": "IsProd"
+        },
+        "true"
+      ]
+    }
+  },
+  "Transform": [
+    "AWS::LanguageExtensions"
+  ],
+  "Rules": {
+    "ProdNeedsRetention": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "IsProd"
+          },
+          "true"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "QueueRetention"
+                  },
+                  0
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "本番では保持期間を0にできない"
+        }
+      ]
+    }
+  },
+  "Resources": {
+    "Queue": {
+      "Type": "AWS::SQS::Queue",
+      "Metadata": {
+        "cfn-lint": {
+          "config": {
+            "ignore_checks": [
+              "W3011"
+            ]
+          }
+        }
+      },
+      "DeletionPolicy": "Retain",
+      "UpdateReplacePolicy": "Retain",
+      "Properties": {
+        "QueueName": "orders",
+        "MessageRetentionPeriod": {
+          "Ref": "QueueRetention"
+        }
+      }
+    },
+    "ProdOnlyBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Condition": "IsProduction",
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "BucketName": {
+          "Fn::Join": [
+            "-",
+            [
+              "archive",
+              {
+                "Fn::FindInMap": [
+                  "RegionSettings",
+                  {
+                    "Ref": "AWS::Region"
+                  },
+                  "BucketSuffix"
+                ]
+              }
+            ]
+          ]
+        }
+      }
+    },
+    "Workers": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "CreationPolicy": {
+        "ResourceSignal": {
+          "Count": 1,
+          "Timeout": "PT5M"
+        }
+      },
+      "UpdatePolicy": {
+        "AutoScalingRollingUpdate": {
+          "MinInstancesInService": 1,
+          "MaxBatchSize": 1
+        }
+      },
+      "Properties": {
+        "MinSize": "1",
+        "MaxSize": "3",
+        "AvailabilityZones": {
+          "Fn::GetAZs": ""
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "QueueUrl": {
+      "Description": "作成したキューのURL",
+      "Value": {
+        "Ref": "Queue"
+      },
+      "Export": {
+        "Name": "orders-queue-url"
+      }
+    }
+  }
+}

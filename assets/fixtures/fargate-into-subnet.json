@@ -1,0 +1,33 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/62 の実機確認用: Subnet へ Fargate を落とす。⚠️ Security Group を2つ置いてある——アプリの方針（docs/53 §3.1）で awsvpc は SG を1つ以上選ばせるため、SG が無いテンプレートでは「この VPC に入れる」が押せない",
+  "Resources": {
+    "Vpc": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } },
+    "PublicSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "PrivateSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.2.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "AppSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "アプリ用",
+        "VpcId": { "Ref": "Vpc" }
+      }
+    },
+    "DbSg": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "DB 用",
+        "VpcId": { "Ref": "Vpc" }
+      }
+    },
+    "Web": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "PublicSubnet" } }
+    }
+  }
+}

@@ -1,0 +1,49 @@
+// ミッション01: 縦切り検証用。ピーク400rpsを予算内で捌く
+Mission(
+    id: "m01_night_shop",
+    title: "夜間にアクセスが集中する通販サイト",
+    brief: "小規模な通販サイトの案件です。日中の負荷は低いものの、22時のタイムセール開始に合わせてアクセスが集中します。予算内でピーク時の負荷を処理してください。",
+    duration_min: 1440,
+    seed: 42,
+    // カタログの料金は東京の実額なので、既定リージョンも東京にする（docs/07 §10）。
+    // 同一リージョン＝距離0・料金係数1.0 なのでシムの数値は変わらない
+    regions: ["ap-northeast-1"],
+    // 旧 `requires_db: true` は `clear.require_db_path` へ移した（docs/49 §4・2026-08-14）——
+    // **物理は盤面が決める**ようになったので、ここに書くことは何も無い
+    demand: [
+        DemandPoint(t_min: 0, rps: 20.0),      // 深夜〜朝は静か
+        DemandPoint(t_min: 720, rps: 60.0),    // 昼にゆるやかな山
+        DemandPoint(t_min: 1260, rps: 80.0),   // 21時
+        DemandPoint(t_min: 1320, rps: 400.0),  // 22時 タイムセール開始
+        DemandPoint(t_min: 1380, rps: 300.0),  // 23時
+        DemandPoint(t_min: 1439, rps: 60.0),   // 終了間際
+    ],
+    // 初期構成: ALB + EC2(t3.micro)x2 + RDS（昼は足りるが22時のスパイクでは足りない）
+    // 想定解: EC2を3台追加（変更3回 = par_changes ちょうどで★3）
+    initial: InitialGraph(
+        nodes: [
+            ServiceRef(service: "alb", variant: "default"),
+            ServiceRef(service: "ec2", variant: "t3.micro"),
+            ServiceRef(service: "ec2", variant: "t3.micro"),
+            ServiceRef(service: "rds", variant: "db.t3.small"),
+        ],
+        edges: [(0, 1), (0, 2), (1, 3), (2, 3)],
+    ),
+    // EC2のみ追加・削除可（ALB/RDSは固定インフラ）。
+    // ※Dα1-0②（2026-07-30）で「各Computeの最初のDatabaseしか使わない」というシムの制限は解消したので、
+    //   RDSを placeable に足すことは技術的には可能になった。ただし足すかどうかは難易度の判断なので
+    //   「ミッションバランス調整」タスク（docs/14）で決める。ここでは現状のバランスを維持する
+    placeable: ["ec2"],
+    clear: ClearConditions(
+        budget_usd: 50.0,  // **暫定**（2026-07-30）: 実測 $16.7〜$19.3 に対し約2.5倍の余裕。シムの値が変わるたび予算を触らずに済むよう広く取ってある。予算を制約として機能させる調整は「ミッションバランス調整」タスクで行う（docs/14）
+        p95_ms: 250.0,
+        availability_pct: 99.0,
+        // ⚠️ **DB を経由する処理を求める依頼である**（docs/49 §4 案A・2026-08-14）。
+        // ⚠️ **旧 `requires_db: true` の教材意図はここが引き受ける**——あちらは
+        // 「DB 未接続のワーカーは全失敗」という**物理**で難度を作っていたが、
+        // いまは**繋いだものが動く**ので、DB を無視しても数値が出てしまう。
+        // ⚠️ **これを外すと「RDS を切り離しても★3」になる**（＝難度が静かに下がる）
+        require_db_path: true,
+    ),
+    par_changes: 3,
+)

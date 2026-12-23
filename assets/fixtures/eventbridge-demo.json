@@ -1,0 +1,142 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "EventBridge の実機確認用（docs/56 段7）。この回で入れた判断が一通り画面に出る。",
+  "Resources": {
+    "ScheduledRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "every-5-minutes",
+        "Description": "式から量を出す（rate は 5分に1回 = 1/300 rps）。入口の欄は出ず、読んだ結果が出る",
+        "ScheduleExpression": "rate(5 minutes)",
+        "Targets": [
+          { "Id": "worker", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } }
+        ]
+      }
+    },
+    "FanOutRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "fan-out",
+        "Description": "配り先が2つ。1つの出来事が両方へ生まれる（分けない）",
+        "EventPattern": {
+          "source": ["aws.s3"],
+          "detail-type": ["Object Created"]
+        },
+        "Targets": [
+          { "Id": "worker", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } },
+          { "Id": "queue", "Arn": { "Fn::GetAtt": ["Jobs", "Arn"] } }
+        ]
+      }
+    },
+    "DoubledRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "doubled",
+        "Description": "同じ関数を2度指す。線は1本で、発火は2倍になる",
+        "EventPattern": { "source": ["custom.app"] },
+        "Targets": [
+          { "Id": "a", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } },
+          { "Id": "b", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } }
+        ]
+      }
+    },
+    "CronRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "nightly",
+        "Description": "cron は換算しない。0 にもしない（読めませんと言う）",
+        "ScheduleExpression": "cron(0 12 * * ? *)",
+        "Targets": [
+          { "Id": "worker", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } }
+        ]
+      }
+    },
+    "EmptyRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "does-nothing",
+        "Description": "何にも反応せず、配る先も無い。必須が1つも無いので正当に書ける"
+      }
+    },
+    "StoppedRule": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "stopped",
+        "Description": "止まっている。誤りではないので Info で出る",
+        "EventPattern": { "source": ["aws.s3"] },
+        "State": "DISABLED",
+        "Targets": [
+          { "Id": "worker", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } }
+        ]
+      }
+    },
+    "ScheduleOnCustomBus": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "not-allowed-in-real-aws",
+        "Description": "公式はスケジュール規則を既定バスにしか作らせないが、CFn では書けてしまう",
+        "ScheduleExpression": "rate(1 hour)",
+        "EventBusName": { "Ref": "AppBus" },
+        "Targets": [
+          { "Id": "worker", "Arn": { "Fn::GetAtt": ["Worker", "Arn"] } }
+        ]
+      }
+    },
+    "PatternWithOperator": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "anything-but",
+        "Description": "裏返しの記法。並びだけ読むと意味が逆に取れるので、要約が注意を出す",
+        "EventPattern": {
+          "source": [{ "anything-but": "aws.s3" }],
+          "detail-type": ["Object Created"]
+        },
+        "Targets": [
+          { "Id": "queue", "Arn": { "Fn::GetAtt": ["Jobs", "Arn"] } }
+        ]
+      }
+    },
+    "AppBus": {
+      "Type": "AWS::Events::EventBus",
+      "Properties": {
+        "Name": "app-bus",
+        "Description": "独自のバス。台帳には在るが建物にはならない"
+      }
+    },
+    "Uploads": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketName": "cloud-the-world-uploads-demo",
+        "NotificationConfiguration": {
+          "LambdaConfigurations": [
+            {
+              "Event": "s3:ObjectCreated:*",
+              "Function": { "Fn::GetAtt": ["Worker", "Arn"] }
+            },
+            {
+              "Event": "s3:ObjectRemoved:*",
+              "Function": { "Fn::GetAtt": ["Worker", "Arn"] }
+            }
+          ],
+          "EventBridgeConfiguration": { "EventBridgeEnabled": true }
+        }
+      }
+    },
+    "Worker": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "event-worker",
+        "Handler": "index.handler",
+        "Runtime": "nodejs20.x",
+        "MemorySize": 128,
+        "Role": "arn:aws:iam::123456789012:role/event-worker"
+      }
+    },
+    "Jobs": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "event-jobs"
+      }
+    }
+  }
+}

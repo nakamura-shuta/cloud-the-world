@@ -1,0 +1,282 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "README のスクリーンショット用: CloudFront → ALB → EC2 ×2（Private Subnet）・RDS（DB Subnet Group）・S3 → SQS・Lambda。EC2 → RDS の線は正本に書かれない（アプリの中の接続）ので、取り込んだ後に手で引く",
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.0.0.0/16"
+      }
+    },
+    "PublicA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.1.0/24",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": "ap-northeast-1a",
+        "MapPublicIpOnLaunch": true
+      }
+    },
+    "PublicC": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.2.0/24",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": "ap-northeast-1c",
+        "MapPublicIpOnLaunch": true
+      }
+    },
+    "PrivateA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.11.0/24",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": "ap-northeast-1a"
+      }
+    },
+    "PrivateC": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.12.0/24",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "AvailabilityZone": "ap-northeast-1c"
+      }
+    },
+    "Cdn": {
+      "Type": "AWS::CloudFront::Distribution",
+      "Properties": {
+        "DistributionConfig": {
+          "Enabled": true,
+          "Origins": [
+            {
+              "Id": "alb",
+              "DomainName": {
+                "Fn::GetAtt": [
+                  "Alb",
+                  "DNSName"
+                ]
+              },
+              "CustomOriginConfig": {
+                "OriginProtocolPolicy": "https-only"
+              }
+            }
+          ],
+          "DefaultCacheBehavior": {
+            "TargetOriginId": "alb",
+            "ViewerProtocolPolicy": "redirect-to-https",
+            "ForwardedValues": {
+              "QueryString": false
+            }
+          }
+        }
+      }
+    },
+    "Alb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Scheme": "internet-facing",
+        "Subnets": [
+          {
+            "Ref": "PublicA"
+          },
+          {
+            "Ref": "PublicC"
+          }
+        ]
+      }
+    },
+    "WebTargets": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "Port": 80,
+        "Protocol": "HTTP",
+        "VpcId": {
+          "Ref": "Vpc"
+        },
+        "Targets": [
+          {
+            "Id": {
+              "Ref": "Web1"
+            }
+          },
+          {
+            "Id": {
+              "Ref": "Web2"
+            }
+          }
+        ]
+      }
+    },
+    "Http": {
+      "Type": "AWS::ElasticLoadBalancingV2::Listener",
+      "Properties": {
+        "LoadBalancerArn": {
+          "Ref": "Alb"
+        },
+        "Port": 80,
+        "Protocol": "HTTP",
+        "DefaultActions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "WebTargets"
+            }
+          }
+        ]
+      }
+    },
+    "Web1": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.small",
+        "SubnetId": {
+          "Ref": "PrivateA"
+        },
+        "IamInstanceProfile": {
+          "Ref": "WebProfile"
+        }
+      }
+    },
+    "Web2": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.small",
+        "SubnetId": {
+          "Ref": "PrivateC"
+        },
+        "IamInstanceProfile": {
+          "Ref": "WebProfile"
+        }
+      }
+    },
+    "DbSubnets": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "Private Subnet に置く",
+        "SubnetIds": [
+          {
+            "Ref": "PrivateA"
+          },
+          {
+            "Ref": "PrivateC"
+          }
+        ]
+      }
+    },
+    "Db": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "DBInstanceClass": "db.t3.small",
+        "Engine": "mysql",
+        "DBSubnetGroupName": {
+          "Ref": "DbSubnets"
+        }
+      }
+    },
+    "Uploads": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "NotificationConfiguration": {
+          "QueueConfigurations": [
+            {
+              "Event": "s3:ObjectCreated:*",
+              "Queue": {
+                "Fn::GetAtt": [
+                  "Jobs",
+                  "Arn"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    "Jobs": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {}
+    },
+    "Thumbnailer": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Handler": "index.handler",
+        "Runtime": "python3.12",
+        "MemorySize": 128,
+        "Role": {
+          "Fn::GetAtt": [
+            "ThumbnailerRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        }
+      }
+    },
+    "ThumbnailerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    },
+    "JobsToThumbnailer": {
+      "Type": "AWS::Lambda::EventSourceMapping",
+      "Properties": {
+        "EventSourceArn": {
+          "Fn::GetAtt": [
+            "Jobs",
+            "Arn"
+          ]
+        },
+        "FunctionName": {
+          "Ref": "Thumbnailer"
+        }
+      }
+    },
+    "WebRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ec2.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    },
+    "WebProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [
+          {
+            "Ref": "WebRole"
+          }
+        ]
+      }
+    }
+  }
+}

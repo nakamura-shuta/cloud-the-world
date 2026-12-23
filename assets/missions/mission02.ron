@@ -1,0 +1,39 @@
+// ミッション02: SG（門）の切り分けを学ぶ。「構成は正しいのに繋がらない」
+Mission(
+    id: "m02_silent_launch",
+    title: "原因の見えない接続障害",
+    brief: "新サービスのリリース当日、利用者から接続できないという問い合わせが届いています。構成自体に誤りは見当たりません。セキュリティグループ（通信を許可する範囲を決める設定。盤面では「門」として表示します）を確認してください。",
+    duration_min: 720,
+    seed: 7,
+    // カタログの料金は東京の実額なので、既定リージョンも東京にする（docs/07 §10）。
+    // 同一リージョン＝距離0・料金係数1.0 なのでシムの数値は変わらない
+    regions: ["ap-northeast-1"],
+    // 旧 `requires_db: true` は `clear.require_db_path` へ移した（docs/49 §4・2026-08-14）
+    demand: [
+        DemandPoint(t_min: 0, rps: 60.0),
+        DemandPoint(t_min: 360, rps: 140.0),  // 昼のピーク
+        DemandPoint(t_min: 719, rps: 80.0),
+    ],
+    initial: InitialGraph(
+        nodes: [
+            ServiceRef(service: "alb", variant: "default"),
+            ServiceRef(service: "ec2", variant: "t3.micro"),
+            ServiceRef(service: "ec2", variant: "t3.micro"),
+            ServiceRef(service: "rds", variant: "db.t3.small"),
+        ],
+        edges: [(0, 1), (0, 2), (1, 3), (2, 3)],
+        // EC2#2 と RDS の門が閉じている（SG設定漏れ）。想定解: 門を2つ開ける = 変更2回で★3
+        closed_gates: [2, 3],
+    ),
+    placeable: ["ec2"],
+    clear: ClearConditions(
+        budget_usd: 32.0,  // **暫定**（2026-07-30）: 実測 $6.9〜$12.4 に対し約2.5倍の余裕。シムの値が変わるたび予算を触らずに済むよう広く取ってある。予算を制約として機能させる調整は「ミッションバランス調整」タスクで行う（docs/14）
+        p95_ms: 250.0,
+        availability_pct: 99.0,
+        // ⚠️ **DB を経由する処理を求める依頼である**（docs/49 §4 案A）。
+        // ⚠️ **このミッションは門（SG）の切り分けが題材**——**RDS の門を開けずに
+        // 「EC2 を足して数値だけ合わせる」を成立させない**ために構造の条件が要る
+        require_db_path: true,
+    ),
+    par_changes: 2,
+)

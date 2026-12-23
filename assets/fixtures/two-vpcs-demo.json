@@ -1,0 +1,28 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/28 段5の実機確認用: VPC 2つ・それぞれに Subnet と EC2・ALB は VpcA 側",
+  "Resources": {
+    "VpcA": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } },
+    "VpcB": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.1.0.0/16" } },
+    "SubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "VpcA" } }
+    },
+    "SubnetB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.1.1.0/24", "VpcId": { "Ref": "VpcB" } }
+    },
+    "Alb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": { "Scheme": "internet-facing", "Subnets": [{ "Ref": "SubnetA" }] }
+    },
+    "WebA": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "SubnetA" } }
+    },
+    "WebB": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "SubnetB" } }
+    }
+  }
+}

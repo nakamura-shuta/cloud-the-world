@@ -1,0 +1,58 @@
+# 東京で ON_DEMAND が使える基盤モデル（2026-08-20 実測・docs/60 §1.2）
+#
+# これは AWS の応答をそのまま並べただけで、こちらの判断は1つも入っていない。
+#   aws bedrock list-foundation-models --region ap-northeast-1 --by-inference-type ON_DEMAND
+#     --query 'modelSummaries[].[modelId,providerName,modelName,outputModalities]'
+#
+# 価格との対応づけは別（bedrock-prices-apne1.tsv が価格、対応は手で結んで
+# crates/iac_core/src/model_tier.rs に置いた）。ここには対応を書かない——
+# 生の事実と判断を同じ表に混ぜると、照合が自分自身との照合になる。
+model_id	provider	model_name	output_modalities
+amazon.nova-2-sonic-v1:0	Amazon	Nova 2 Sonic	SPEECH,TEXT
+amazon.nova-canvas-v1:0	Amazon	Nova Canvas	IMAGE
+amazon.nova-lite-v1:0	Amazon	Nova Lite	TEXT
+amazon.nova-reel-v1:0	Amazon	Nova Reel	VIDEO
+amazon.nova-sonic-v1:0	Amazon	Nova Sonic	SPEECH,TEXT
+amazon.rerank-v1:0	Amazon	Rerank 1.0	TEXT
+amazon.titan-embed-text-v1	Amazon	Titan Embeddings G1 - Text	EMBEDDING
+amazon.titan-embed-text-v2:0	Amazon	Titan Text Embeddings V2	EMBEDDING
+anthropic.claude-3-haiku-20240307-v1:0	Anthropic	Claude 3 Haiku	TEXT
+cohere.embed-english-v3	Cohere	Embed English	EMBEDDING
+cohere.embed-multilingual-v3	Cohere	Embed Multilingual	EMBEDDING
+cohere.embed-v4:0	Cohere	Embed v4	EMBEDDING
+cohere.rerank-v3-5:0	Cohere	Rerank 3.5	TEXT
+deepseek.v3-v1:0	DeepSeek	DeepSeek-V3.1	TEXT
+deepseek.v3.2	DeepSeek	DeepSeek V3.2	TEXT
+google.gemma-3-12b-it	Google	Gemma 3 12B IT	TEXT
+google.gemma-3-27b-it	Google	Gemma 3 27B PT	TEXT
+google.gemma-3-4b-it	Google	Gemma 3 4B IT	TEXT
+minimax.minimax-m2	MiniMax	MiniMax M2	TEXT
+minimax.minimax-m2.1	MiniMax	MiniMax M2.1	TEXT
+minimax.minimax-m2.5	MiniMax	MiniMax M2.5	TEXT
+mistral.devstral-2-123b	Mistral AI	Devstral 2 123B	TEXT
+mistral.magistral-small-2509	Mistral AI	Magistral Small 2509	TEXT
+mistral.ministral-3-14b-instruct	Mistral AI	Ministral 14B 3.0	TEXT
+mistral.ministral-3-3b-instruct	Mistral AI	Ministral 3B	TEXT
+mistral.ministral-3-8b-instruct	Mistral AI	Ministral 3 8B	TEXT
+mistral.mistral-large-3-675b-instruct	Mistral AI	Mistral Large 3	TEXT
+mistral.voxtral-mini-3b-2507	Mistral AI	Voxtral Mini 3B 2507	TEXT
+mistral.voxtral-small-24b-2507	Mistral AI	Voxtral Small 24B 2507	TEXT
+moonshot.kimi-k2-thinking	Moonshot AI	Kimi K2 Thinking	TEXT
+moonshotai.kimi-k2.5	Moonshot AI	Kimi K2.5	TEXT
+nvidia.nemotron-nano-12b-v2	NVIDIA	NVIDIA Nemotron Nano 12B v2 VL BF16	TEXT
+nvidia.nemotron-nano-3-30b	NVIDIA	Nemotron Nano 3 30B	TEXT
+nvidia.nemotron-nano-9b-v2	NVIDIA	NVIDIA Nemotron Nano 9B v2	TEXT
+nvidia.nemotron-super-3-120b	NVIDIA	NVIDIA Nemotron 3 Super 120B A12B	TEXT
+openai.gpt-oss-120b-1:0	OpenAI	gpt-oss-120b	TEXT
+openai.gpt-oss-20b-1:0	OpenAI	gpt-oss-20b	TEXT
+openai.gpt-oss-safeguard-120b	OpenAI	GPT OSS Safeguard 120B	TEXT
+openai.gpt-oss-safeguard-20b	OpenAI	GPT OSS Safeguard 20B	TEXT
+qwen.qwen3-235b-a22b-2507-v1:0	Qwen	Qwen3 235B A22B 2507	TEXT
+qwen.qwen3-32b-v1:0	Qwen	Qwen3 32B (dense)	TEXT
+qwen.qwen3-coder-30b-a3b-v1:0	Qwen	Qwen3-Coder-30B-A3B-Instruct	TEXT
+qwen.qwen3-coder-480b-a35b-v1:0	Qwen	Qwen3 Coder 480B A35B Instruct	TEXT
+qwen.qwen3-next-80b-a3b	Qwen	Qwen3 Next 80B A3B	TEXT
+qwen.qwen3-vl-235b-a22b	Qwen	Qwen3 VL 235B A22B	TEXT
+zai.glm-4.7	Z.AI	GLM 4.7	TEXT
+zai.glm-4.7-flash	Z.AI	GLM 4.7 Flash	TEXT
+zai.glm-5	Z.AI	GLM 5	TEXT

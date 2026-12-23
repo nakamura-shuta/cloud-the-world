@@ -1,0 +1,40 @@
+[package]
+name = "sim_core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# **結合テストを用途別の4本へ畳む**（docs/23 §4.2.3・2026-09-01。game_app の docs/42 段1 と同じ形）。
+#
+# ⚠️ **`tests/*.rs` を1つずつ target にしない**——17本あると
+# **`lib.rs` を1行直すたびに17回組み直す**。**費用は中身ではなく target の数**である
+# （2026-09-01 実測。`iac_core` で 1本25〜36秒）。
+#
+# ⚠️ **`tests/common/mod.rs` は `#[test]` を持たない共有の道具**なので、
+# **3つのルートが取り込む**（テストの二重実行ではない）。
+#
+# ⚠️ **自動検出を切ったので、新しい `tests/*.rs` は下の root へ `#[path]` を足すまで走らない**
+# ——`game_app` の `structure` にある `test_topology::the_test_roots_cover_every_test_file`
+# が**このクレートも見ている**ので、足し忘れは番人が鳴る。
+autotests = false
+
+[dependencies]
+rand = "0.10.2"
+ron = "0.12.2"
+serde = { version = "1.0.229", features = ["derive"] }
+[[test]]
+name = "shape"
+path = "tests/shape.rs"
+
+[[test]]
+name = "flows"
+path = "tests/flows.rs"
+
+[[test]]
+name = "behaviour"
+path = "tests/behaviour.rs"
+
+[[test]]
+name = "billing"
+path = "tests/billing.rs"

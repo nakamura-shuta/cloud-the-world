@@ -1,0 +1,36 @@
+# エミュレーター測定の分類台帳（docs/69 §5・§10）。1行＝1つの「拒否の型」。triage.py が上から順に照合する。
+#
+# kind:   拒否 / 書き出し不可 / 警告あり成功 / *
+# type:   CFn 型（例 AWS::EC2::Instance）。書き出し不可は -。* は全型
+# reason_regex: 正規化した理由（triage.py の normalize 後）に対する Python 正規表現
+# class:  あ=書き出しの誤り / い=診断の漏れ / う=設計どおりの欠落 / え=エミュレーター側の差 / 入=入力が意図的に壊れている / 未判定
+# evidence: AWS 一次文書の URL か cfn-lint のルールID。⛔ 空のまま あ/い/う/え/入 にしない（未判定にする）
+# checked: evidence を確かめた日（YYYY-MM-DD）
+# status: 未着手 / 修正済 / 記録のみ / 保留（利用者の判断待ち）
+# test:   修正を固定した Rust テストの名前（修正済のとき必須）
+# case_regex: その行を当てるケースIDの正規表現（空なら全ケース）。⛔ 入 は必須（その fixture に絞る）
+# expect_warn: い の修正で出るはずの警告（manifest の "kind:detail" に対する正規表現）。い を修正済にするとき必須
+#
+# ⛔ 行を消さない。直らなかった・誤りだった行は status と note で残す（同じ判断を2度しない）。
+id	kind	type	reason_regex	case_regex	class	evidence	checked	status	test	expect_warn	note
+e01	拒否	AWS::Lambda::Function	requires the Code property		う	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-function.html	2026-11-16	記録のみ			Code は Required: Yes。誰も選んでいない（docs/20 §1.2）。missing_required:Code で警告できている
+e02	拒否	AWS::EC2::Instance	requires the ImageId property		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ec2-instance.html	2026-11-16	修正済	export::an_instance_with_neither_an_image_nor_a_launch_template_is_warned	missing_required:ImageId\|LaunchTemplate	ImageId は Required: Conditional（ここか Launch Template のどちらか）。両方とも無いのに警告が無い（対応なし21件）。⛔ ImageId を一律必須にしない（docs/69 §5.1）。2026-11-16 修正: 台帳に「どれか1つが要る組」（REQUIRED_ANY）を足し、書き出しの必須検査が組ごとに見る
+e03	拒否	AWS::ElasticLoadBalancingV2::LoadBalancer	must specify either Subnets or SubnetMappings		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticloadbalancingv2-loadbalancer.html	2026-11-16	修正済	export::every_any_of_group_is_warned_on_an_empty_resource	missing_required:Subnets\|SubnetMappings	Subnets / SubnetMappings は Required: Conditional（どちらか。ALB は2つ以上の AZ）。どちらも無いのに警告が無い。2026-11-16 修正: 台帳に「どれか1つが要る組」（REQUIRED_ANY）を足し、書き出しの必須検査が組ごとに見る
+e04	拒否	AWS::RDS::DBInstance	Value null at 'dBInstanceClass'		未判定	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-rds-dbinstance.html	2026-11-16	記録のみ			CFn 参照では DBInstanceClass は Required: No。拒否は API モデル（Smithy の @required）の検証。実 CFn のハンドラーが既定を補うか未確認——え か い かを決められない。2026-11-16 利用者判断: 未判定を維持（確認のための実 AWS デプロイはしない）
+e05	拒否	AWS::AutoScaling::AutoScalingGroup	must contain either LaunchTemplate		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-autoscaling-autoscalinggroup.html	2026-11-16	修正済	export::every_any_of_group_is_warned_on_an_empty_resource	missing_required:LaunchTemplate\|MixedInstancesPolicy	LaunchTemplate は「省くなら MixedInstancesPolicy・LaunchConfigurationName・InstanceId のどれか」。起動元が1つも無いのに警告が無い。2026-11-16 修正: 台帳に「どれか1つが要る組」（REQUIRED_ANY）を足し、書き出しの必須検査が組ごとに見る
+e06	拒否	AWS::AutoScaling::AutoScalingGroup	Value null at 'minSize'		う	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-autoscaling-autoscalinggroup.html	2026-11-16	記録のみ			MinSize は Required: Yes。missing_required:MinSize で警告できている
+e07	拒否	AWS::Events::Rule	EventPattern or ScheduleExpression must be specified		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-events-rule.html	2026-11-16	修正済	export::every_any_of_group_is_warned_on_an_empty_resource	missing_required:EventPattern\|ScheduleExpression	EventPattern / ScheduleExpression は Required: Conditional。盤面で置いた規則に RuleDoesNotDeliver を出さないのは設計（diagnostics.rs from_rules: 何も書いていない規則は責めない）。欠けているのは書き出し時の「どちらかが要る」の警告——e02 と同じ族。2026-11-16 修正: 台帳に「どれか1つが要る組」（REQUIRED_ANY）を足し、書き出しの必須検査が組ごとに見る
+e08	警告あり成功	AWS::CloudFront::Distribution	missing_required:DistributionConfig		え	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-cloudfront-distribution.html	2026-11-16	記録のみ			DistributionConfig は Required: Yes。エミュレーターは無くても作った（検証の差）。ゲームの警告は正しい
+e09	警告あり成功	AWS::ElastiCache::CacheCluster	missing_required:(CacheNodeType|Engine|NumCacheNodes)		え	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticache-cachecluster.html	2026-11-16	記録のみ			3つとも Required: Yes。エミュレーターは無くても作った。ゲームの警告は正しい
+e10	書き出し不可	-	秘密の本文		う	docs/17 §7（ゲームの契約）	2026-11-16	記録のみ			秘密を落とした取り込みは書き出さない（設計どおり）。AWS の挙動ではない
+e11	拒否	AWS::Bedrock::ApplicationInferenceProfile	Unrecognized resource types		え	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-bedrock-applicationinferenceprofile.html	2026-11-16	記録のみ			CFn に型は在る（参照が在る）。エミュレーター 1.0.338 が型を知らない
+e12	拒否	AWS::DynamoDB::Table	KeySchema is required		う	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-dynamodb-table.html	2026-11-16	記録のみ			KeySchema は Required: Yes。missing_required:KeySchema で警告できている
+e13	拒否	AWS::ApiGatewayV2::Api	Value null at 'name'		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-apigatewayv2-api.html	2026-11-16	修正済	export::every_any_of_group_is_warned_on_an_empty_resource	missing_required:Name\|Body	Name は Required: Conditional（Body / BodyS3Location で取り込むとき以外）。3つとも無いのに警告が無い。2026-11-16 修正: 台帳に「どれか1つが要る組」（REQUIRED_ANY）を足し、書き出しの必須検査が組ごとに見る
+e14	拒否	AWS::EC2::SecurityGroup	for parameter groupDescription is invalid		い	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-ec2-securitygroup.html	2026-11-16	修正済	export::a_security_group_description_outside_the_allowed_characters_is_warned	invalid_value:GroupDescription	GroupDescription の文字種は ASCII のみ（AWS 仕様）。fixture が日本語を書いている。ゲームの種まきは ASCII で問題なし。値の制約（文字種）を診断するかは方針判断。2026-11-16 利用者判断: 小さな診断追加として採用——文字列として確定できる値だけを許可文字と照合し、値は書き換えない（docs/14 §1 の②）。2026-11-16 修正: export::invalid_values（文字列として確定した値だけ・値は書き換えない）
+e15	拒否	AWS::SQS::Queue	Unknown Attribute UnknownBigInteger	roundtrip/numbers	入	tests/roundtrip.rs・tests/import.rs（数値の字面を保つ試験用の架空プロパティ）	2026-11-16	記録のみ			
+e16	拒否	AWS::Lambda::Function	GetObject. S3 Error Code: NoSuchKey	roundtrip/refs	う	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-lambda-function.html	2026-11-16	記録のみ			Code.S3Key は実在するオブジェクトが要る。静的には確かめられない（refs は参照の試験用）
+e17	拒否	AWS::SomeFuture::Service	Unrecognized resource types	roundtrip/unknown-props	入	tests/roundtrip.rs（未知の型を保つ試験用の架空の型）	2026-11-16	記録のみ			
+e18	拒否	AWS::SNS::Topic	Invalid parameter: Topic Name	sns-demo	入	tests/build.rs（BadFifoTopic: わざと不正な FIFO 名）	2026-11-16	記録のみ			
+e19	拒否	AWS::SNS::Subscription	Invalid parameter: SQS endpoint ARN	sns-demo	入	tests/build.rs（MismatchedSubscription: わざと食い違う宛先）	2026-11-16	記録のみ			
+e20	拒否	AWS::ElasticLoadBalancingV2::LoadBalancer	At least two subnets in two different Availability Zones		未判定	https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-resource-elasticloadbalancingv2-loadbalancer.html	2026-11-16	記録のみ			ALB は2つ以上の AZ の Subnet が要る（two-vpcs-demo の Alb）。e03 と同じ族——Subnet の AZ 数を警告しない。組（どれか1つ）では表せない——Subnet の AZ を数える関係の制約で、方針判断。2026-11-16 利用者判断: 別 SoW へ延期（docs/61 §2）
+e21	拒否	AWS::S3::Bucket	Unable to validate the following destination configurations	sns-demo	未判定	https://docs.aws.amazon.com/AmazonS3/latest/API/API_PutBucketNotificationConfiguration.html	2026-11-16	記録のみ			S3 通知の宛先（FanOutTopic）に、S3 からの発行を許すポリシーが無い。実 S3 も宛先の権限を検証する（未確認）。警告するにはリソースポリシーの解析が要る——方針判断。2026-11-16 利用者判断: 別 SoW へ延期（docs/61 §2）

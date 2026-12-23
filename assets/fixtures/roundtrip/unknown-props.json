@@ -1,0 +1,17 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "§4: 台帳に無いプロパティ・未対応リソース型を opaque に保持して落とさないか",
+  "Resources": {
+    "Queue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "orders",
+        "SomePropertyWeDoNotKnowYet": { "nested": { "deep": [1, 2, 3] } }
+      }
+    },
+    "UnsupportedResource": {
+      "Type": "AWS::SomeFuture::Service",
+      "Properties": { "Anything": "at all", "Count": 3 }
+    }
+  }
+}

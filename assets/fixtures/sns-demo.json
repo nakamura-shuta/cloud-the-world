@@ -1,0 +1,240 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "順位21（SNS）の実機確認用。docs/57 §7.1 段5。この回で入れた判断が一通り出るように組んである",
+  "Resources": {
+    "UploadBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketName": "cloud-the-world-sns-demo",
+        "NotificationConfiguration": {
+          "TopicConfigurations": [
+            {
+              "Event": "s3:ObjectCreated:*",
+              "Topic": {
+                "Ref": "FanOutTopic"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "FanOutTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "fan-out",
+        "DisplayName": "配る"
+      }
+    },
+    "FanOutToQueue": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "TopicArn": {
+          "Ref": "FanOutTopic"
+        },
+        "Protocol": "sqs",
+        "Endpoint": {
+          "Fn::GetAtt": [
+            "WorkQueue",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "FanOutToFunction": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "TopicArn": {
+          "Ref": "FanOutTopic"
+        },
+        "Protocol": "lambda",
+        "Endpoint": {
+          "Fn::GetAtt": [
+            "Worker",
+            "Arn"
+          ]
+        },
+        "FilterPolicy": {
+          "store": [
+            "tokyo"
+          ],
+          "event": [
+            "order_placed"
+          ]
+        }
+      }
+    },
+    "InlineTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "written-inside",
+        "Subscription": [
+          {
+            "Protocol": "sqs",
+            "Endpoint": {
+              "Fn::GetAtt": [
+                "WorkQueue",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "MismatchedTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "protocol-mismatch"
+      }
+    },
+    "MismatchedSubscription": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "TopicArn": {
+          "Ref": "MismatchedTopic"
+        },
+        "Protocol": "sqs",
+        "Endpoint": {
+          "Fn::GetAtt": [
+            "Worker",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "OffBoardTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "alerts-by-mail",
+        "Subscription": [
+          {
+            "Protocol": "email",
+            "Endpoint": "ops@example.com"
+          }
+        ]
+      }
+    },
+    "RawArnTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "TopicName": "points-outside",
+        "Subscription": [
+          {
+            "Protocol": "sqs",
+            "Endpoint": "arn:aws:sqs:ap-northeast-1:000000000000:other-stack"
+          }
+        ]
+      }
+    },
+    "EmptyTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "DisplayName": "建てただけ"
+      }
+    },
+    "BadFifoTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "FifoTopic": true,
+        "TopicName": "orders",
+        "Subscription": [
+          {
+            "Protocol": "lambda",
+            "Endpoint": {
+              "Fn::GetAtt": [
+                "Worker",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "GoodFifoTopic": {
+      "Type": "AWS::SNS::Topic",
+      "Properties": {
+        "FifoTopic": true,
+        "TopicName": "orders.fifo",
+        "ContentBasedDeduplication": true
+      }
+    },
+    "GoodFifoToQueue": {
+      "Type": "AWS::SNS::Subscription",
+      "Properties": {
+        "TopicArn": {
+          "Ref": "GoodFifoTopic"
+        },
+        "Protocol": "sqs",
+        "Endpoint": {
+          "Fn::GetAtt": [
+            "WorkQueue",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "WorkQueue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "sns-demo-work"
+      }
+    },
+    "Worker": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "sns-demo-worker",
+        "Handler": "index.handler",
+        "Runtime": "python3.12",
+        "MemorySize": 128,
+        "Role": {
+          "Fn::GetAtt": [
+            "WorkerRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "def handler(e, c): return e"
+        }
+      }
+    },
+    "WorkerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    },
+    "WorkQueuePolicy": {
+      "Type": "AWS::SNS::TopicPolicy",
+      "Properties": {
+        "Topics": [
+          {
+            "Ref": "FanOutTopic"
+          }
+        ],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "s3.amazonaws.com"
+              },
+              "Action": "SNS:Publish",
+              "Resource": "*"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

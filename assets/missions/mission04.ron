@@ -1,0 +1,41 @@
+// ミッション04: 非同期ワーカー。キューは「落とす代わりに並ばせる」が、掃く人がいないと積み上がる
+Mission(
+    id: "m04_image_factory",
+    title: "画像変換の滞留",
+    brief: "画像変換の依頼が急増しています。受付側の EC2 はキューに登録して即座に応答するため、受付自体は滞りません。ただし積まれた依頼を処理する側がなく、滞留が増え続けています。終了時刻までに滞留を解消してください。",
+    duration_min: 360,
+    start_min: 540,  // 9:00開始 → 15:00終業
+    seed: 21,
+    // カタログの料金は東京の実額なので、既定リージョンも東京にする（docs/07 §10）。
+    // 同一リージョン＝距離0・料金係数1.0 なのでシムの数値は変わらない
+    regions: ["ap-northeast-1"],
+    // 旧 `requires_db: false` は消した（docs/49 §4・2026-08-14）。
+    // ⚠️ **`require_db_path` は足さない**——このミッションの題材は**キューを掃くこと**で、
+    // **RDS は非同期ワーカー（キュー消費側）が書く先**である。
+    // ⚠️ **達成条件は同期経路の worker を見る**ので、ここで要求すると
+    // **EC2（受付）に RDS を繋げという別の話になってしまう**
+    demand: [
+        DemandPoint(t_min: 0, rps: 80.0),
+        DemandPoint(t_min: 180, rps: 160.0),  // 昼のピーク
+        DemandPoint(t_min: 359, rps: 80.0),
+    ],
+    // 初期構成: ALB + EC2(t3.small) + SQS + RDS。ワーカー不在でbacklogが積み上がる
+    // 想定解: Lambdaを1つ置く（変更1回）→ SQS→Lambda→RDS が自動配線されドレイン
+    initial: InitialGraph(
+        nodes: [
+            ServiceRef(service: "alb", variant: "default"),
+            ServiceRef(service: "ec2", variant: "t3.small"),
+            ServiceRef(service: "sqs", variant: "standard"),
+            ServiceRef(service: "rds", variant: "db.t3.small"),
+        ],
+        edges: [(0, 1), (1, 2)],
+    ),
+    placeable: ["lambda"],
+    clear: ClearConditions(
+        budget_usd: 28.0,  // **暫定**（2026-07-30）: 実測 $9.9〜$10.7 に対し約2.5倍の余裕。シムの値が変わるたび予算を触らずに済むよう広く取ってある。予算を制約として機能させる調整は「ミッションバランス調整」タスクで行う（docs/14）
+        p95_ms: 250.0,
+        availability_pct: 99.0,
+        require_empty_queues: true,
+    ),
+    par_changes: 1,
+)

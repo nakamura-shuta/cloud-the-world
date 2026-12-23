@@ -1,0 +1,34 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/62 の実機確認用: Subnet へ RDS を落とす。⚠️ 既存の DBSubnetGroup を1つ置いてある——素材に Group が無いと「既存を選ぶ」分岐が窓に出ず、新規作成の道しか確かめられない",
+  "Resources": {
+    "Vpc": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } },
+    "SubnetA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "Vpc" }, "AvailabilityZone": "ap-northeast-1a" }
+    },
+    "SubnetC": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.3.0/24", "VpcId": { "Ref": "Vpc" }, "AvailabilityZone": "ap-northeast-1c" }
+    },
+    "SharedDbSubnets": {
+      "Type": "AWS::RDS::DBSubnetGroup",
+      "Properties": {
+        "DBSubnetGroupDescription": "既存の Group（共有できる）",
+        "SubnetIds": [{ "Ref": "SubnetA" }, { "Ref": "SubnetC" }]
+      }
+    },
+    "Db1": {
+      "Type": "AWS::RDS::DBInstance",
+      "Properties": {
+        "DBInstanceClass": "db.t3.small",
+        "Engine": "mysql",
+        "DBSubnetGroupName": { "Ref": "SharedDbSubnets" }
+      }
+    },
+    "Web1": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "SubnetA" } }
+    }
+  }
+}

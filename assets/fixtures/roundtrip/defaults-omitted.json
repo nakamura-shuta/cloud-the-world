@@ -1,0 +1,13 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "§2/§3: 既定値を書いていない。往復で書き足してはいけない（未指定は未指定のまま）",
+  "Resources": {
+    "Bucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {}
+    },
+    "Queue": {
+      "Type": "AWS::SQS::Queue"
+    }
+  }
+}

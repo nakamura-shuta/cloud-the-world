@@ -1,0 +1,14 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/43 段3の実機確認用（A: 読める）: 台数がすべて正本から決まる ASG。PERFORMANCE の3行が「正本 / 正本 / ゲームのモデル」と出て、診断は出ないこと",
+  "Resources": {
+    "Fleet": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "Properties": {
+        "MinSize": "2",
+        "MaxSize": "17",
+        "DesiredCapacity": "9"
+      }
+    }
+  }
+}

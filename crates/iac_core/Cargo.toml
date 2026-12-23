@@ -1,0 +1,54 @@
+[package]
+name = "iac_core"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# **結合テストを用途別の4本へ畳む**（docs/23 §4.2.3・2026-09-01。game_app の docs/42 段1 と同じ形）。
+#
+# ⚠️ **`tests/*.rs` を1つずつ target にしない**——18本あると
+# **`lib.rs` を1行直すたびに18回組み直す**。
+# ⚠️ **実測（2026-09-01・`--timings`）**: 1本あたり **25〜36秒**で、
+# ⛔ **55行の `chosen_name` でも25.8秒**——**費用は中身ではなく target の数**である。
+# `cargo test -p iac_core --no-run` が **155.7秒**かかっていた。
+#
+# ⚠️ **自動検出を切ったので、新しい `tests/*.rs` は下の root へ `#[path]` を足すまで走らない**
+# ——`game_app` の `structure` にある `test_topology::the_test_roots_cover_every_test_file`
+# が**このクレートも見ている**ので、足し忘れは番人が鳴る。
+autotests = false
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+
+# **serde_json は入れない**（docs/18 §2）。CFnテンプレートの読み書きは
+# C本体で game層側が行い、そこで `CfnValue` へ変換する。
+#
+# **sim_core への依存は B3 から**（`NodeBinding` が `NodeId` を持つため）。
+# **向きはこの1方向だけ**——逆（sim_core → iac_core）は永続的に禁止で、
+# `game_app/tests/structure.rs` が固定している（docs/18 §2）。
+sim_core = { path = "../sim_core" }
+
+[dev-dependencies]
+# テストでだけ使う。**本体の依存には入れない**——「保存して読み直しても壊れない」を
+# 確かめるのに、実際に使われる形式（JSON）で通しておきたいため。
+serde_json = "1.0"
+# ⛔ **`sim_core` を dev 側にも書かない**（2026-09-01・docs/23 §実施順6-2）——
+# **通常依存に在るものはテストからも見える**ので、**同じ行が2つあるだけ**だった。
+# ⚠️ **依存木は変わらない**（Cargo が同じ crate を1つに束ねる）——**重複の掃除**である。
+
+[[test]]
+name = "types"
+path = "tests/types.rs"
+
+[[test]]
+name = "template"
+path = "tests/template.rs"
+
+[[test]]
+name = "rules"
+path = "tests/rules.rs"
+
+[[test]]
+name = "graph"
+path = "tests/graph.rs"

@@ -1,0 +1,57 @@
+# 東京のオンデマンド・テキスト生成の単価（2026-08-20 実測・docs/60 §1）
+#
+# 公開の価格表 JSON をそのまま抜いただけで、こちらの判断は1つも入っていない。
+#   https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonBedrock/current/ap-northeast-1/index.json
+#   usagetype が APN1- で始まり、inferenceType が Input tokens / Output tokens の両方が揃うもの
+#
+# 名前は価格表の model 属性そのままで、API の modelId ではない（そこが食い違うので
+# 対応表を手で書くことになった）。単位は USD / 1,000 tokens。
+#
+# 注意1: Claude / GPT / Grok の行は1つも無い（実測）。システム定義の推論プロファイル
+#        経由でしか呼べないモデルは、東京の価格表に載っていない。
+# 注意2: model 属性が空の行が1件ある（実測。42行のうち1行）。名前が無いので
+#        どのモデルとも対応づけようがない。落とさずに残してある——
+#        こちらの都合で生データを間引くと、次に取り直したときに差が読めない。
+price_list_name	input_usd_per_1k	output_usd_per_1k
+	2.9e-05	0.000825
+DeepSeek V3.1	0.000350833	0.002032411
+DeepSeek v3.2	0.00074	0.00222
+Devstral	0.00048	0.0024
+GLM 4.7	0.00072	0.00264
+GLM 4.7 Flash	8e-05	0.00048
+GLM 5	0.0012	0.00384
+GPT OSS Safeguard 120B	9e-05	0.00036
+GPT OSS Safeguard 20B	8e-05	0.00024
+Gemma 3 12B	0.00011	0.00035
+Gemma 3 27B	0.00028	0.00046
+Gemma 3 4B	5e-05	0.0001
+Kimi K2 Thinking	0.00073	0.00303
+Kimi K2.5	0.00072	0.0036
+Magistral Small 1.2	0.00061	0.00182
+MiniMax M2.5	0.00036	0.00144
+Minimax M2	0.00036	0.00145
+Minimax M2.1	0.00036	0.00144
+Ministral 14B 3.0	0.00024	0.00012
+Ministral 3B 3.0	6e-05	0.00012
+Ministral 8B 3.0	0.00018	9e-05
+Mistral Large 3	0.00061	0.00182
+NVIDIA Nemotron 3 Super 120B A12B	0.00018	0.00078
+NVIDIA Nemotron Nano 2	3e-05	0.00028
+NVIDIA Nemotron Nano 2 VL	0.00012	0.00036
+Nemotron Nano 3 30B	7e-05	0.00015
+Nova 2.0 Lite	0.000198	0.00301
+Nova Lite	7.2e-05	0.000144
+Nova Micro	2.1e-05	0.000168
+Nova Pro	0.00096	0.00384
+Qwen3 235B A22B 2507	0.00027	0.00106
+Qwen3 32B	0.00018	0.000365
+Qwen3 Coder 30B A3B	9e-05	0.000365
+Qwen3 Coder 480B A35B	0.00054	0.00109
+Qwen3 Coder Next	0.0006	0.00144
+Qwen3 Next 80B A3B	0.000168	0.00144
+Qwen3 VL 235B A22B	0.00032	0.00322
+Voxtral Mini 1.0	5e-05	5e-05
+Voxtral Small 1.0	0.00012	0.00018
+Writer Palmyra Vision 7B	0.00018	0.00072
+gpt-oss-120b	0.00018	0.00036
+gpt-oss-20b	8e-05	0.00018

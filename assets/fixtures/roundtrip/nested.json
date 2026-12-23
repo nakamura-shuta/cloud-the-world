@@ -1,0 +1,26 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "§3: 深いネスト・配列・空配列・数値と文字列の表記ゆれの正規化",
+  "Resources": {
+    "Lb": {
+      "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+      "Properties": {
+        "Name": "app-alb",
+        "Scheme": "internet-facing",
+        "Subnets": [{ "Ref": "SubnetA" }, { "Ref": "SubnetB" }],
+        "SecurityGroups": [],
+        "LoadBalancerAttributes": [
+          { "Key": "idle_timeout.timeout_seconds", "Value": "60" },
+          { "Key": "routing.http2.enabled", "Value": "true" }
+        ],
+        "Tags": [
+          { "Key": "env", "Value": "prod" },
+          { "Key": "team", "Value": "platform" }
+        ]
+      }
+    },
+    "SubnetA": { "Type": "AWS::EC2::Subnet", "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "Vpc" } } },
+    "SubnetB": { "Type": "AWS::EC2::Subnet", "Properties": { "CidrBlock": "10.0.2.0/24", "VpcId": { "Ref": "Vpc" } } },
+    "Vpc": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } }
+  }
+}

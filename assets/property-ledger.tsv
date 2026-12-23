@@ -1,0 +1,1013 @@
+# サービスプロパティ台帳（docs/15・開発計画 Dα1-1 a0）
+#
+# 目的: 実システムで設定できるプロパティを**全件洗い出し**、ゲーム内での扱いを1行ずつ決める。
+#       採用基準は「シムに効くか」ではない——実システムに在るプロパティは持つ（忠実性）。
+#
+# **このファイルは自動生成の骨＋人が埋めた判断**。再生成しても判断列は引き継がれる:
+#     aws-vault exec default -- bash tools/fetch_schemas.sh     # スキーマ取得（読み取り専用）
+#     python3 tools/property_ledger.py <schema_dir> assets/property-ledger.tsv
+#
+# 列の意味:
+#   service       ゲーム内のサービスID（catalog.ron の id）
+#   cfn_resource  対応するCFnリソース型。**1サービス=1リソースではない**（albは3つ）
+#   cfn_property  プロパティ名。`A.B` は1段展開したネスト型（CloudFrontのDistributionConfigのみ）
+#   type          スキーマ上の型。`enum(...)` はUIの選択肢にそのまま使える
+#   sensitivity   秘密の感度（docs/17 §6.1）。normal / may-secret（自由記述に秘密が混ざりうる。
+#                 マスクし通常セーブに入れない）/ has-sensitive-child（**子に感度がある**。
+#                 行は保持しその子だけ扱う。対象の子と扱いはnoteに出る）/ secret（秘密の本文。➖のみ）/
+#                 pending（未判断）
+#   flags         required / readOnly（出力値・設定不可）/ createOnly（作成時のみ変更可）/
+#                 writeOnly（読み取りで返らない）/ deprecated
+#                 ※**writeOnly は秘密情報の指標ではない**——`ApplyImmediately` や
+#                   `BlockDeviceMappings` も含まれる。秘密情報の判定はプロパティごとの判断で行う
+#   state         ✅モデル化（盤面の設計判断）/ 📦保持のみ（持つがUIは詳細）/ ➖持たない（**理由必須**）
+#   sim_effect    ✅効いている / 🔨効くはずだが未実装 / ➖効かない
+#   cdk_prop      CDK L2のprops名（**照合列**。一対一でない箇所は空欄＋noteへ）
+#   cli_flag      AWS CLIのパラメータ（同上）
+#   note          判断の理由・ネスト型の中身・誤解しやすい点（図鑑の素）
+#
+# 決めごと（docs/15）:
+#   - ➖にするのは**安全上の理由（秘密情報）に限る**。「量が多い」「効果が無い」は📦へ落とす
+#   - **readOnly は判断ではなく事実**なので**自動で📥（取り込みのみ）**が入る。
+#     実状態のimportでは値が入ってくるので保持し、入力ではないのでexportには出さない（docs/17 §2）
+#   - **deprecated は自動で決めない**（2026-07-31変更）。非推奨でも設定はできるので、
+#     テンプレートに書いてあれば往復させる必要がある。判断は tools/judgements/ に書く
+#   - ネスト型は1行として保持し概要をnoteへ。配列要素以下は再帰展開しない
+#   - 正本はCFn仕様。CDK/CLIは照合用（一対一対応しない箇所がある）
+#
+# --- 取得の記録（監査用）---
+#   fetched_at_utc=2026-08-20T23:31:11Z
+#   method=aws cloudformation describe-type --type RESOURCE --type-name <T> --region ap-northeast-1
+#   api_endpoint=cloudformation.ap-northeast-1.amazonaws.com (AWS公式・読み取り専用API)
+#   doc=https://docs.aws.amazon.com/cloudcontrolapi/latest/userguide/resource-types.html
+#   cli_version=aws-cli/2.34.50 Python/3.14.4 Darwin/25.5.0 exe/arm64
+#   resource_types=49
+# --- 対象外にした関連型と理由（調べた上で持たない） ---
+#   alb	AWS::ElasticLoadBalancingV2::ListenerCertificate	TLS証明書の管理。v1にHTTPS/証明書の表現が無い
+#   alb	AWS::ElasticLoadBalancingV2::TrustStore	mTLS。同上
+#   ec2	AWS::EC2::Volume	EBSは**EC2のIOPSプロパティとして扱う**方針（docs/14 §4）。別ノードにはしない
+#   ec2	AWS::EC2::VolumeAttachment	同上
+#   ec2	AWS::EC2::NetworkInterface	ENI/EIPはVPC=島（§11）の題材で、v1のRole抽象に写像先が無い
+#   asg	AWS::AutoScaling::ScheduledAction	時刻でのスケール。ジョブ（07 §11.2-2）と役割が重なるので後で判断する
+#   asg	AWS::AutoScaling::LifecycleHook	起動/終了時のフック。v1に相当する表現が無い
+#   asg	AWS::AutoScaling::WarmPool	事前起動プール。段階2以降
+#   fargate	AWS::ECS::CapacityProvider	v1のFargateは容量提供者が単一前提
+#   fargate	AWS::ECS::TaskSet	Blue/Greenデプロイ。v1に配信戦略の表現が無い
+#   lambda	AWS::Lambda::EventSourceMapping	SQS→Lambdaの接続は**辺**で表現済み（docs/06 §3）
+#   lambda	AWS::Lambda::Permission	IAMポリシー文書。§11のセキュリティ章
+#   lambda	AWS::Lambda::LayerVersion	コードの配布単位。ゲームはコードを扱わない
+#   lambda	AWS::Lambda::Url	関数URL。v1の入口はALB/CloudFrontに限っている
+#   sqs	AWS::SQS::QueuePolicy	IAMポリシー文書。§11のセキュリティ章
+#   s3	AWS::S3::BucketPolicy	同上
+#   s3	AWS::S3::AccessPoint	アクセス経路の分割。v1に相当する表現が無い
+#   s3	AWS::S3::StorageLens	分析機能。ゲームの観測はシム側が持つ
+#   cloudfront	AWS::CloudFront::OriginRequestPolicy	オリジンへ渡すヘッダの制御。hit率への寄与が間接的で、CachePolicyを先に扱う
+#   cloudfront	AWS::CloudFront::ResponseHeadersPolicy	応答ヘッダ。シム効果が無く図鑑の題材としても薄い
+#   cloudfront	AWS::CloudFront::Function	エッジでのコード実行。ゲームはコードを扱わない
+#   cloudfront	AWS::CloudFront::KeyGroup	署名付きURL。§11のセキュリティ章
+#   cloudfront	AWS::CloudFront::OriginAccessControl	オリジンへのアクセス制御。同上
+#   rds	AWS::RDS::DBParameterGroup	エンジン内部設定。v1の範囲外（📦にも載せない＝型ごと対象外）
+#   rds	AWS::RDS::OptionGroup	同上
+#   rds	AWS::RDS::DBCluster	Aurora。**サービス追加候補**（docs/14 §4）として別途扱う
+#   rds	AWS::RDS::EventSubscription	通知。CloudWatch連携（§11）とセットで判断する
+# --- リソース型ごとの SHA-256（スキーマ本文のハッシュ）---
+#   AWS::ElasticLoadBalancingV2::LoadBalancer	sha256=9bfa9354633c1d189be86573cc44dbb24b9c6dd1bf0ac68f444a05d620ab32f3	props=19	ALB本体（スキーム・サブネット・属性）
+#   AWS::ElasticLoadBalancingV2::TargetGroup	sha256=571a5f140e428d7758ae00d093c92e030199834669d26f18f4b55b5eff1fbdf1	props=24	振り分け先とヘルスチェック
+#   AWS::ElasticLoadBalancingV2::Listener	sha256=244e18218956116008030952a081fa7c0e79c678b89e9440a95205a07dea53a6	props=11	受け口（ポート・プロトコル）
+#   AWS::ElasticLoadBalancingV2::ListenerRule	sha256=2c0f87c6b5703e9f87855ea23e7029f323ad66b50ebdc345bcf3df5b9f4b6f78	props=8	パス/ホストによる振り分け＝どの経路へ流すか
+#   AWS::EC2::Instance	sha256=e19ffb5ba229e4410c5e23238956df0659df15e1b3fe0fd060f0962b93e9a15a	props=48	EC2インスタンス
+#   AWS::AutoScaling::AutoScalingGroup	sha256=c8075ed17a81bc16f3f1bc36f8bc655b890e69ee70218a276ff495cdb4f11a8c	props=39	台数の下限上限と分散
+#   AWS::AutoScaling::ScalingPolicy	sha256=077faf3240ff6cafaee25c644559c4b68849a012ab2c76f0107211910e51da81	props=13	スケーリング方針（ターゲット追跡/ステップ）
+#   AWS::EC2::LaunchTemplate	sha256=93b4024b1236d456be6bc69657f072ce011bb4c39ccc81d51a1de4ecc874b7dc	props=7	起動するインスタンスの設定
+#   AWS::ECS::TaskDefinition	sha256=2af7cb17ce83e20a9b8f597f24b9d7c83fba57d72aeeb03226607612ea1cf683	props=19	タスクのCPU/メモリとコンテナ
+#   AWS::ECS::Service	sha256=cc84fe1f7a7ab57f895f5d87463fac03ec275f90ed43b6f7061753bb73e20d65	props=29	希望タスク数・配置・デプロイ方式
+#   AWS::ECS::Cluster	sha256=1cd9b909ca3f55a7abfb640d94d410e98e20434904c1550b6f1a8e46ac5ff695	props=8	タスクを動かす器（監視設定・容量提供者）
+#   AWS::Lambda::Function	sha256=9dba8ac826789bb5c7ae5d1d5cff277dfe892d75cd7990dce920d13260761440	props=33	関数本体（メモリ・予約並行数・タイムアウト）
+#   AWS::Lambda::Alias	sha256=87982855f7f445fea005322a445bc4d482dd139fc0e0b0157f70c9a58e61dbc2	props=7	**プロビジョニング済み並行数はここに在る**（Functionには無い）
+#   AWS::Lambda::Version	sha256=66d60b6e6f23c48474b3b15c435bf36d6da6a3ddb367665ae3c06bf10e5c2de8	props=8	同上（Versionにも設定できる）
+#   AWS::SQS::Queue	sha256=6cc5a80ebe846019ec866d3f499788c48090352e834e308ec6bcf39523051784	props=18	キュー
+#   AWS::S3::Bucket	sha256=89314400be9d61a088585087284ce1f52d42daf5997638c7e00e9fc56b7c0951	props=30	バケット
+#   AWS::CloudFront::Distribution	sha256=53bb8dacf73c7c80b13bec5e02392762e71d31485e2a441dc40fc67764b3c9d9	props=4	ディストリビューション
+#   AWS::CloudFront::CachePolicy	sha256=f5fe75ecfe594677190a6b95aaf5597eea0bb39fb5bec1a5a7a5686c7d6af141	props=3	**TTLはここに在る**（hit_ratioの導出元にしたい値）
+#   AWS::RDS::DBInstance	sha256=1891df0d176903237f8d6091592ba1ea220a99f632af566ac37109f81621cdcb	props=99	DBインスタンス
+#   AWS::RDS::DBSubnetGroup	sha256=1ecc967a015dfab424d8625032c8f5d3499d51fa25e91dbf39e135eb971e419e	props=5	**RDS の配置先**。`SubnetIds` が VPC 内の所属を決める（docs/52）
+#   AWS::DynamoDB::Table	sha256=e5cb043b57995f4f64d698788286219ffa818b23dbb36164cac13e70fd3cfbc4	props=22	テーブル本体（課金方式・確保容量・キー）
+#   AWS::ApiGatewayV2::Api	sha256=3f154e3972128c7d700924036f596eb083e0d22e6feca77726634d11d363abc0	props=21	HTTP API 本体（プロトコル・CORS）
+#   AWS::ApiGatewayV2::Route	sha256=0267f540d78ebe98c231babc81edcf089b9db663a20dd11f7247dd85ace30cb6	props=13	経路（`RouteKey` と繋ぎ先の `Target`）
+#   AWS::ApiGatewayV2::Integration	sha256=cbfa3f7428342e92589b5b070f2c04530b21fe65c4f248d2aaee739d243e6b73	props=19	**Lambda への結び付き**。`IntegrationUri` が関数を指す
+#   AWS::ApiGatewayV2::Stage	sha256=cb5bafea25d10392218eca7194fe502f9df41117c1524d3df2bba039548a8ea1	props=11	公開の単位（スロットリング・ログ）
+#   AWS::IAM::Role	sha256=8cb295ac84c3050630b9aefe412c9dfe895833214a5c5e085fc8b53c5bac57b6	props=11	権限の主体。Lambda / ECS / RDS / ASG が指す先
+#   AWS::IAM::InstanceProfile	sha256=2cfea6030b1f8150e1ab27de2086201a36a1b9462dac5010d5187992eae61c27	props=4	EC2 が Role を受け取る器（`IamInstanceProfile` の指す先）
+#   AWS::IAM::ManagedPolicy	sha256=f4f1161582879cba1c899543f827b57aa229ce47571da6193d4da7eda26e1b3f	props=15	別リソースに切ったポリシー（`ManagedPolicyArns` の指す先）
+#   AWS::IAM::Policy	sha256=b5a0a013f98e51db11a41f25b8c5a23149fe7663124be8212899a8808a334090	props=6	Role に付くインラインポリシー（**Role を指す側**）
+#   AWS::Events::Rule	sha256=5a2c566be8c0511c88e6e7ca83a2d2f8ff23d2e3f420c3f093ccaaa52a1ea6f1	props=10	**配る規則**。`Targets` がイベント辺の出どころ
+#   AWS::Events::EventBus	sha256=90bd66056e857982a57a225bf1f60df011286a02577577b440e049c69b0cefe0	props=9	**独自のバス**。⚠️ **既定バスはテンプレートに書かれない**
+#   AWS::SNS::Topic	sha256=e35c3b77cc6867a7a050b1b3803e9f734d6ad0f0937ed132829a681b2c815b35	props=14	**配るもの**。⚠️ **`Subscription[*]` の入れ子でも配り先を書ける**
+#   AWS::SNS::Subscription	sha256=14d0a6bfd83b6161c26819b1a9a5238e255bbdcd14c9878eead701919fe84c48	props=12	⚠️ **購読側から `TopicArn` を指す**——**参照の向きが流れと逆**
+#   AWS::SNS::TopicPolicy	sha256=84252dbfdba3175c52936e09e7517d933e6287df5b9886d1b5acd59dd2661d5c	props=3	⚠️ **誰が publish してよいか**。**建物にならない**（IAM と同じ扱い）
+#   AWS::CloudWatch::Alarm	sha256=ae97b11f62d360018014df83e075dcd943e40dd623c4007e472a99f740da9a33	props=27	**見張るもの**。⚠️ **`AlarmActions` は直接経路**——**このシムが読むのは EventBridge 経路**（docs/68 §2 ① 論点3）
+#   AWS::Bedrock::ApplicationInferenceProfile	sha256=ac7ab5bb38985e154a686ac074e011f25aa352e4783d1a21c696f62df7935306	props=12	⚠️ **どのモデルを呼ぶか**。⚠️ **`ModelSource.CopyFrom` の ARN が正本**——**価格帯 variant はそこから導出する近似**である
+#   AWS::Bedrock::KnowledgeBase	sha256=712e6bbd79343a36e311eccf83015e7b607be9367c4a1f2d573c2618f9923fe5	props=12	⚠️ **モデルに読ませる知識**。⚠️ **推論プロファイルを指さない**（**`Agent` が両方を指す**）
+#   AWS::Bedrock::DataSource	sha256=216d2e2cf71a26f55c7507aecdd60682326e8f73b4156c5861f91e1c3d01eb61	props=12	⚠️ **知識の取り込み元**。⚠️ **`primaryIdentifier` が2つ**（`KnowledgeBaseId` ＋ `DataSourceId`）だが、⚠️ **この道具立ては `primaryIdentifier` を読んでいない**（2026-08-21 実測）——**論理IDで引くので関係しない**
+#   AWS::Bedrock::Agent	sha256=e6feac1ffceb62c7455b0991200f8b8ec511c87bdf1775cf75159054a00530c3	props=29	⚠️ **建物にしないが台帳へ入れる**——**`FoundationModel` と `KnowledgeBases[*]` の両方を指すので、ここでしか鎖が繋がらない**
+#   AWS::EC2::VPC	sha256=2168d5fa501c524d2663184a94de4bb0872a6ff62c038753024f56ebdcdd48b4	props=13	**囲いの主リソース候補**（docs/28 §2.1）。リージョン内のネットワーク境界
+#   AWS::EC2::Subnet	sha256=eb72b504512cd3eb92948347491c5afbe17397779e365286998b09c5ef880c28	props=21	**囲いの主リソース候補**。AZごとの配置先で、public/privateはルートで決まる
+#   AWS::EC2::RouteTable	sha256=a79ec11baf881707a4d8ca9648edf6e5a0939a50e93275cd41472ba2e1f48d29	props=3	⚠️ **VPCに属する**（Subnetではない）。v1は取り込み・関係表示のみ
+#   AWS::EC2::SubnetRouteTableAssociation	sha256=2f0731efbb061fd065fadb24b1e0aae2a9ea74469d623008fbe243e55b3249dc	props=3	⚠️ **RouteTable と Subnet の結び付きはこの型**。1つのRouteTableが複数Subnetに関連しうる
+#   AWS::EC2::Route	sha256=36076380f9aa017aaac7a0993fca4f7ce78e1ba2626f4f76e98f4021f820d90e	props=17	⚠️ **RouteTableに属する**。行き先がIGWかNATかでpublic/privateが決まる
+#   AWS::EC2::InternetGateway	sha256=cd19ef77815ff53dcc05fb1cd97100c5bf2f959d345b1152b57340e6f91e7b7b	props=2	VPCの外向き口。v1は取り込み・関係表示のみ
+#   AWS::EC2::VPCGatewayAttachment	sha256=ad9c28fd443e7e29219ce2ae0ca4361f255678074c8cb4d1a785f40b6d2013e1	props=4	⚠️ **IGW は `VpcId` を持たない**——VPCとの結び付きはこの型だけが持つ（docs/35 §1）
+#   AWS::EC2::NatGateway	sha256=472c1601e868f01a56bfcfdac7d4f8fb493bb29e726ea77e6aa39364e2eb4618	props=17	⚠️ **課金される実体**なので建物として描く（docs/28 §2.3.1）。v1では作れない
+#   AWS::EC2::SecurityGroup	sha256=27ae37729524cc52f1cbb251b9801e2a906b82b216137db9b89abb9e4d41e90b	props=8	⚠️ **保持・表示のみ**。到達判定には使わない（ポートの概念が盤面に無い・docs/28 §3.3）
+#   AWS::ElastiCache::CacheCluster	sha256=6589ec36c5bf17ea976d0f698dff86c063f808b0d75fd40cf4f2ed0083eb20fa	props=27	Memcached・単ノード Redis の本体（ノード種別・台数・エンジン）
+#   AWS::ElastiCache::ReplicationGroup	sha256=17d186fa4da90e23c57819a012d0caaf59fa2823d69d388ca93f0aa437772bac	props=45	レプリカ付き Redis。実物のテンプレートはこちらが多い
+#
+service	cfn_resource	cfn_property	type	flags	sensitivity	state	sim_effect	cdk_prop	cli_flag	note
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	CanonicalHostedZoneID	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	DNSName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	EnableCapacityReservationProvisionStabilize	boolean	writeOnly	normal	📦	➖			容量予約の安定化待ち。更新操作の設定でCLI/CDKに対応が無い
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	EnablePrefixForIpv6SourceNat	string		normal	📦	➖		--enable-prefix-for-ipv6-source-nat	IPv6のソースNAT。同上
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	EnforceSecurityGroupInboundRulesOnPrivateLinkTraffic	string		normal	📦	➖		--enforce-security-group-inbound-rules-on-private-link-traffic	PrivateLink経由のトラフィックにSGルールを適用するか。v1にPrivateLinkが無い
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	IpAddressType	string		normal	📦	➖	ipAddressType	--ip-address-type	IPv4/デュアルスタック。v1にIP体系の表現が無い
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Ipv4IpamPoolId	string		normal	📦	➖	ipamPools	--ipam-pools	IPAMプールからのアドレス割当。同上
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerAttributes	array<LoadBalancerAttribute>		normal	📦	🔨		--attributes	ネスト型（2項目: Key, Value） / 属性の配列（アイドルタイムアウト・HTTP/2・削除保護・クロスゾーン等）。**CDKでは個別props（`idleTimeout`/`http2Enabled`/`deletionProtection`/`crossZoneEnabled`）に展開**されており一対一でない。**中身のうちアイドルタイムアウトはレイテンシに効きうる**のでbで再評価する
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerFullName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	MinimumLoadBalancerCapacity	MinimumLoadBalancerCapacity		normal	📦	➖	minimumCapacityUnit	--minimum-load-balancer-capacity	ネスト型（1項目: CapacityUnits） / **事前に確保する容量（LCU）**。Lambdaのプロビジョニング済み並行数と同じ性格（急増に備えて温めておく＋アイドルでも課金）。bで容量とコストに効かせる候補
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Name	string	createOnly	normal	📦	➖	loadBalancerName	--name	名前。ゲームのNodeIdが相当
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Scheme	string	createOnly	normal	✅	🔨	internetFacing	--scheme	internet-facing / internal。**「この入口はインターネットに面しているか」そのもの**で、§11のパブリック/プライベート可視化の中核。RDSの `PubliclyAccessible` と対になる判断
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	SecurityGroups	array<string>		normal	✅	🔨	securityGroup	--security-groups	**近似**: 現行の門（docs/07）はSGの概念を開閉2値で表すだけで、グループIDもポート単位の許可も持たない（RDSの `VPCSecurityGroups` と同じ扱い）。3層分離（docs/14 §2）が決まったら値を持つ
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMappings	array<SubnetMapping>		normal	📦	➖		--subnet-mappings	ネスト型（5項目: AllocationId, IPv6Address, PrivateIPv4Address, SourceNatIpv6Prefix, SubnetId） / サブネットごとの固定IP割当。同上（VPC=島）
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Subnets	array<string>		normal	📦	➖	vpcSubnets	--subnets	配置サブネット。**v1の地理階層はリージョンまで**（AZ・サブネットは§11のVPC=島）
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く Tags.of(...) を使う
+alb	AWS::ElasticLoadBalancingV2::LoadBalancer	Type	string	createOnly	normal	📦	➖		--type	application / network / gateway。**v1はALBのみで選ばせない**（NLB/GWLBの実装予定も未確定）。RDSの `Engine` と同じ構図なので📦に揃える（2026-07-30レビュー指摘で✅から変更）——Roleや挙動を足すと決めた時点で✅へ昇格する。CDKはコンストラクタ自体が別でpropsが無い
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckEnabled	boolean		normal	✅	🔨	healthCheck.enabled	--health-check-enabled	**ヘルスチェックの有無**。切ると壊れたワーカーへ流し続ける＝図鑑の定番題材。bで「不健全なノードを切り離す」挙動に効かせる
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckIntervalSeconds	integer		normal	✅	🔨	healthCheck.interval	--health-check-interval-seconds	チェック間隔。**切り離しまでの時間 = 間隔 × 閾値**なので、障害時にどれだけ流し続けるかを決める
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckPath	string		normal	📦	➖	healthCheck.path	--health-check-path	チェックするパス。**v1の辺はパスを持たない**（ListenerRuleと同じ理由で保留）
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckPort	string		normal	📦	➖	healthCheck.port	--health-check-port	ヘルスチェック先のポート。ポート保留の対象
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckProtocol	string		normal	📦	➖	healthCheck.protocol	--health-check-protocol	同上
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthCheckTimeoutSeconds	integer		normal	✅	🔨	healthCheck.timeout	--health-check-timeout-seconds	1回のチェックのタイムアウト。過負荷でチェックが遅れると健全なノードまで切り離される罠がある
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	HealthyThresholdCount	integer		normal	✅	🔨	healthCheck.healthyThresholdCount	--healthy-threshold-count	復帰と判定する連続成功回数。復旧の速さに効く
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	IpAddressType	string	createOnly	normal	📦	➖	ipAddressType	--ip-address-type	ターゲットのIP種別。v1にIP体系の表現が無い
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	LoadBalancerArns	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Matcher	Matcher		normal	📦	➖	healthCheck.healthyHttpCodes	--matcher	ネスト型（2項目: GrpcCode, HttpCode） / 健全と見なすHTTPコード。v1にHTTPステータスの表現が無い
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Name	string	createOnly	normal	📦	➖	targetGroupName	--name	名前。識別子
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Port	integer	createOnly	normal	📦	➖	port	--port	**ポートは保留**（docs/14 §2「任意の場所→任意のポート」の3層分離が決まるまで📦）。決まったら「辺の宛先ポート」として✅へ昇格する
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Protocol	string	createOnly	normal	📦	➖	protocol	--protocol	同上（プロトコルも3層分離の対象）
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	ProtocolVersion	string	createOnly	normal	📦	➖	protocolVersion	--protocol-version	HTTP1/HTTP2/gRPC。同上
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / コスト配分タグ（LoadBalancer.Tagsと同じ）
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetControlPort	integer		normal	📦	➖		--target-control-port	ターゲット制御ポート（Gateway LB系）。ポート保留＋v1にGWLBが無い
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupAttributes	array<TargetGroupAttribute>		normal	✅	🔨		--target-group-attributes	ネスト型（2項目: Key, Value） / 属性の配列。**中身に `load_balancing.algorithm.type`（ラウンドロビン/最小未処理）がある**——v1のLBは容量加重で分配しており（07 §9.4b）、実物のアルゴリズム選択に対応させたい。CDKでは `loadBalancingAlgorithmType` 等の個別propsに展開されており一対一でない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupFullName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	TargetType	string	createOnly	normal	📦	➖	targetType	--target-type	instance / ip / lambda。**v1では辺の相手Roleが実質これを決めている**ので値は持つが選ばせない
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	Targets	array<TargetDescription>		normal	✅	✅	targets	--targets	ネスト型（4項目: AvailabilityZone, Id, Port, QuicServerId） / 振り分け先。**部分対応**——`TargetDescription` は `Id`/`Port`/`AvailabilityZone`/`QuicServerId` の4項目を持つが、ゲームの辺（LB→Compute。docs/06 §3）が対応しているのは**接続先ID（`Id`）に相当する部分だけ**。`Port` はポート3層分離（docs/14 §2）待ちで、`AvailabilityZone`（AZ単位の振り分け）と `QuicServerId` は未表現（2026-07-30レビュー指摘。『Targetsそのもの＝辺』と断定しない）
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	UnhealthyThresholdCount	integer		normal	✅	🔨	healthCheck.unhealthyThresholdCount	--unhealthy-threshold-count	切り離すと判定する連続失敗回数。**大きいほど壊れたノードへ流し続ける**
+alb	AWS::ElasticLoadBalancingV2::TargetGroup	VpcId	string	createOnly	normal	📦	➖	vpc	--vpc-id	所属VPC。VPC=島（§11）
+alb	AWS::ElasticLoadBalancingV2::Listener	AlpnPolicy	array<string>		normal	📦	➖		--alpn-policy	ALPN（NLB向け）。同上
+alb	AWS::ElasticLoadBalancingV2::Listener	Certificates	array<Certificate>		normal	📦	➖	certificates	--certificates	ネスト型（1項目: CertificateArn） / TLS証明書。v1にHTTPSの表現が無い（`ListenerCertificate` 型自体は対象外）
+alb	AWS::ElasticLoadBalancingV2::Listener	DefaultActions	array<Action>	required	has-sensitive-child	📦	➖	defaultAction	--default-actions	ネスト型（9項目: AuthenticateCognitoConfig, AuthenticateOidcConfig, FixedResponseConfig, ForwardConfig, JwtValidationConfig, Order, RedirectConfig, TargetGroupArn …他1件） / secretの子: [*].AuthenticateOidcConfig.ClientSecret（破棄） / 既定の転送先/固定応答/リダイレクト。**v1の辺は「転送」しか表せない**（固定応答・リダイレクトはリクエストが下流へ行かない＝新しい終端の概念が要る）
+alb	AWS::ElasticLoadBalancingV2::Listener	ListenerArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::Listener	ListenerAttributes	array<ListenerAttribute>		normal	📦	➖		--listener-attributes	ネスト型（2項目: Key, Value） / リスナー属性（TCPアイドルタイムアウト等）。ポート/接続の設計と一緒に判断する
+alb	AWS::ElasticLoadBalancingV2::Listener	LoadBalancerArn	string	required|createOnly	normal	📦	➖	loadBalancer	--load-balancer-arn	所属するALBへの参照。**ゲームでは「同じノードの一部」なので構造として持たない**が、IaC書き出しでは要るので保持する
+alb	AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication	MutualAuthentication		normal	📦	➖	mutualAuthentication	--mutual-authentication	ネスト型（4項目: AdvertiseTrustStoreCaNames, IgnoreClientCertificateExpiry, Mode, TrustStoreArn） / mTLS。§11のセキュリティ章
+alb	AWS::ElasticLoadBalancingV2::Listener	Port	integer		normal	📦	➖	port	--port	**受け口のポート。3層分離の①（ノード=listeners）そのもの**なので、docs/14 §2の設計が決まったら✅へ昇格する筆頭
+alb	AWS::ElasticLoadBalancingV2::Listener	Protocol	string		normal	📦	➖	protocol	--protocol	同上（①の protocol 側）
+alb	AWS::ElasticLoadBalancingV2::Listener	SslPolicy	string		normal	📦	➖	sslPolicy	--ssl-policy	TLSのポリシー。同上
+alb	AWS::ElasticLoadBalancingV2::Listener	Tags	array<Tag>		normal	📦	➖		--tags	ネスト型（2項目: Key, Value） / リスナー単位のタグ。**課金はALB本体に付く**ので請求の切り口にはならない
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	Actions	array<Action>	required	has-sensitive-child	📦	➖	action	--actions	ネスト型（9項目: AuthenticateCognitoConfig, AuthenticateOidcConfig, FixedResponseConfig, ForwardConfig, JwtValidationConfig, Order, RedirectConfig, TargetGroupArn …他1件） / secretの子: [*].AuthenticateOidcConfig.ClientSecret（破棄） / 条件に合致したときの転送先。同上（`Listener.DefaultActions` と同じ制約）
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	Conditions	array<RuleCondition>	required	normal	📦	➖	conditions	--conditions	ネスト型（9項目: Field, HostHeaderConfig, HttpHeaderConfig, HttpRequestMethodConfig, PathPatternConfig, QueryStringConfig, RegexValues, SourceIpConfig …他1件） / **パス/ホスト/ヘッダによる振り分け条件**。「/api は別のワーカー群へ」を表せる強力な題材だが、**v1の需要は単一の流れ**（`DemandPoint` にパスの概念が無い）。docs/14 §2の「任意のアクセス」設計と一緒に判断する
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	IsDefault	boolean	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	ListenerArn	string	createOnly|writeOnly	normal	📦	➖	listener	--listener-arn	所属リスナーへの参照。IaC書き出し用に保持する
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	Priority	integer	required	normal	📦	➖	priority	--priority	ルールの評価順。条件が扱えるようになってから意味を持つ
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	RuleArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	Tags	array<Tag>		normal	📦	➖		--tags	ネスト型（2項目: Key, Value） / ルール単位のタグ。課金の切り口にはならない
+alb	AWS::ElasticLoadBalancingV2::ListenerRule	Transforms	array<Transform>		normal	📦	➖			ネスト型（3項目: HostHeaderRewriteConfig, Type, UrlRewriteConfig） / ヘッダ書き換え等の変換。v1にヘッダの表現が無い（CLI/CDKに対応が見当たらない新しめの機能）
+ec2	AWS::EC2::Instance	AdditionalInfo	string	writeOnly	normal	📦	➖		--additional-info	予約済み（AWS内部用）。`writeOnly` なので実状態からは読めない（docs/17 §2）
+ec2	AWS::EC2::Instance	Affinity	enum(default,host)		normal	📦	➖			専有ホストへの再配置の親和性。専有ホスト（`HostId`）とセットで、v1の粒度に無い
+ec2	AWS::EC2::Instance	AvailabilityZone	string	createOnly	normal	📦	➖	availabilityZone		**v1にAZの概念が無い**（リージョンまで）。ASGの `AvailabilityZones` と同じ扱い。CLIは `run-instances` では `--placement` の中
+ec2	AWS::EC2::Instance	BlockDeviceMappings	array<BlockDeviceMapping>		normal	📦	🔨	blockDevices	--block-device-mappings	ネスト型（4項目: DeviceName, Ebs, NoDevice, VirtualName） / **EBSボリュームの構成**（サイズ・種類・IOPS）。docs/16 §11.3a で**ボリューム構成は未モデル化**と決めた——`disk_io` にはインスタンス側の持続ベースライン（t3.micro 500 / t3.small 1,000 IOPS）を使う。実効は `min(インスタンス, ボリューム)` なので、ここを効かせると細いボリュームで詰まる盤面が作れる。**その判断をした時点で✅へ昇格**
+ec2	AWS::EC2::Instance	CpuOptions	object	createOnly	normal	📦	🔨		--cpu-options	コア数・スレッド/コアの上書き（vCPU数を減らせる）。**容量に効きうる**が、v1は**variantが容量を決める**モデルなので、ここを効かせると2つの正が並ぶ。variantの外で容量を変える話＝docs/14の「能力オーバーライド」（💡）と同じ論点
+ec2	AWS::EC2::Instance	CreditSpecification	object		normal	📦	🔨	creditSpecification	--credit-specification	**T3のクレジットモード**（standard / unlimited）。**効かせると決めたら✅へ昇格する**。docs/16 §11.3 の決定——既定の unlimited は追加料金でベースライン超過を継続できるが、**本作は追加CPUクレジット料金を未実装**なので、容量は「基本料金内で持続できる分」＝ベースラインとして扱う。ここを効かせるにはクレジット残高という状態量が要る（§10）
+ec2	AWS::EC2::Instance	DisableApiTermination	boolean		normal	✅	🔨	disableApiTermination	--disable-api-termination	誤終了の防止。**盤面では『撤去できない建物』として効かせる**（シムの数値ではなく操作の可否に効く）。RDSの `DeletionProtection` と同じ扱いに揃えたが、**近似であって同じものではない**——EC2のこれは **API経由の終了しか防がない**（OS内からのシャットダウン・Auto Scalingによる終了・AWS側の予定イベントによる終了は防げない）。盤面で「絶対に消えない」と見せると実物より強い保証を与えることになる
+ec2	AWS::EC2::Instance	EbsOptimized	boolean		normal	📦	➖	ebsOptimized	--ebs-optimized	EBS最適化。**t3は既定で有効**で選択の余地が実質無い。ボリューム未モデル化（上記）と同じ理由でシムに効かない
+ec2	AWS::EC2::Instance	ElasticGpuSpecifications	array<ElasticGpuSpecification>	createOnly	normal	📦	➖		--elastic-gpu-specification	ネスト型（1項目: Type） / **Elastic Graphics は新規利用不可**。往復のために保持する
+ec2	AWS::EC2::Instance	ElasticInferenceAccelerators	array<ElasticInferenceAccelerator>	createOnly	normal	📦	➖		--elastic-inference-accelerators	ネスト型（2項目: Count, Type） / **Elastic Inference は新規利用不可**（Fargateの `InferenceAccelerators` と同じ）
+ec2	AWS::EC2::Instance	EnclaveOptions	object	createOnly	normal	📦	➖		--enclave-options	Nitro Enclaves。隔離実行環境はv1の対象外
+ec2	AWS::EC2::Instance	HibernationOptions	object	createOnly	normal	📦	➖		--hibernation-options	休止状態。停止状態そのものがv1に無い
+ec2	AWS::EC2::Instance	HostId	string		normal	📦	➖			専有ホストのID。**参照**（docs/15の線引きで識別子は📦）
+ec2	AWS::EC2::Instance	HostResourceGroupArn	string	createOnly	normal	📦	➖			専有ホストのリソースグループARN。**参照**
+ec2	AWS::EC2::Instance	IamInstanceProfile	string		normal	✅	➖	role	--iam-instance-profile	**CDKは部分対応（変換が要る）**: CFnは**既存インスタンスプロファイルの名前**だが、CDKの `role` は `IRole`（プロファイルはCDKが作る）。**別物**。⚠️ **無いと AWS API を1つも呼べない**（SSM でのログインも不可）が、**通信は流れる**ので**壊れているように見えない**——**鍵の印を出す**（docs/55 §6.1 の `Expected`）。⚠️ **`Ref` はプロファイル名を返し、EC2 は名前を受ける**ので `Ref` が正しい形。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——**📦 は編集できない**ので、**取り込んだプロファイルを手で指せなかった**。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**参照であって秘密の本文ではないので保持する（docs/15の線引き）
+ec2	AWS::EC2::Instance	ImageId	string	createOnly	normal	📦	➖	machineImage	--image-id	**CDKは部分対応（変換が要る）**: `machineImage` は `IMachineImage`（ルックアップ）で、AMI IDの文字列を直接渡す口ではない（`MachineImage.genericLinux()` 等を経由する）。AMI。**RDSの `Engine` と同じ構図**——v1では選ばせない（ゲームは『EC2の上で何が動くか』を持たず、Roleで振る舞いが決まる）。中身を選ばせると決めたら✅へ昇格する
+ec2	AWS::EC2::Instance	InstanceId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	InstanceInitiatedShutdownBehavior	string		normal	📦	➖	instanceInitiatedShutdownBehavior	--instance-initiated-shutdown-behavior	OS内シャットダウン時に stop するか terminate するか。**ゲームに停止状態が無い**（建物は在るか無いか）
+ec2	AWS::EC2::Instance	InstanceType	string		normal	✅	✅	instanceType	--instance-type	**variant そのもの**（`t3.micro` / `t3.small`）。容量と料金の両方がここで決まる——EC2で**実際にシムへ効いている唯一のプロパティ**。docs/16 §11.3 で t3系の容量を**ベースライン**（micro=2vCPU×10%、small=2vCPU×20%）と決めたが、**実単位の投入はS3が保留中**なので現状は `LegacyRps`
+ec2	AWS::EC2::Instance	Ipv6AddressCount	integer	createOnly|writeOnly	normal	📦	➖		--ipv6-address-count	IPv6アドレスの割り当て数。v1にアドレスの概念が無い
+ec2	AWS::EC2::Instance	Ipv6Addresses	array<InstanceIpv6Address>	createOnly|writeOnly	normal	📦	➖		--ipv6-addresses	ネスト型（1項目: Ipv6Address） / 同上（明示指定版）
+ec2	AWS::EC2::Instance	KernelId	string		normal	📦	➖		--kernel-id	**準仮想化（PV）時代のカーネルID**。現行世代では使わないが、古いテンプレートに書かれていれば往復させる
+ec2	AWS::EC2::Instance	KeyName	string	createOnly	normal	📦	➖	keyPair	--key-name	**CDKは部分対応（変換が要る）**: `keyPair` は `IKeyPair` で、名前の文字列とは別物（`keyName` は非推奨）。SSHキーペアの**名前＝参照**（秘密鍵の本文ではない）。ゲームに接続手段の概念が無い
+ec2	AWS::EC2::Instance	LaunchTemplate	LaunchTemplateSpecification	createOnly|writeOnly	normal	📦	➖		--launch-template	ネスト型（3項目: LaunchTemplateId, LaunchTemplateName, Version） / 起動テンプレートの**参照**。ASGの `LaunchTemplate` と同じ構図で、テンプレート側に実際の設定が入る（＝この行だけでは中身が分からない）。**参照なので `may-secret` にはしない**（2026-07-31レビュー指摘）——秘密が入りうるのは**参照先の `LaunchTemplateData`**（ASG側で `may-secret`）。ここまでマスクすると無害な参照が往復で壊れる。`createOnly|writeOnly`
+ec2	AWS::EC2::Instance	LicenseSpecifications	array<LicenseSpecification>	createOnly	normal	📦	➖		--license-specifications	ネスト型（1項目: LicenseConfigurationArn） / License Manager の設定。持ち込みライセンスはv1の対象外
+ec2	AWS::EC2::Instance	MetadataOptions	MetadataOptions		normal	📦	➖	requireImdsv2	--metadata-options	ネスト型（5項目: HttpEndpoint, HttpProtocolIpv6, HttpPutResponseHopLimit, HttpTokens, InstanceMetadataTags） / IMDSの設定（v2必須化・ホップ数）。**セキュリティ章と関係する**が、v1にインスタンスメタデータの概念が無い。CDKの `requireImdsv2` は一部だけ対応
+ec2	AWS::EC2::Instance	Monitoring	boolean		normal	📦	➖	detailedMonitoring	--monitoring	詳細モニタリング（1分粒度）。**追加料金は発生するが、それはCloudWatchの料金**で、`catalog-provenance.md` §3 が **⬜v1除外**（理由: 本作に監視サービスが無い）と決めている。Fargateの `EphemeralStorage` を✅にしたのは**同一サービス内の課金**だからで、基準は食い違っていない。さらにASGの `MetricsCollection` と同じく**v1にメトリクスという概念が無い**（利用率は需要shareから直接出している）。**性能そのものには影響しない**ので `sim_effect` は ➖ が正確（料金は別サービスで対象外）。⚠️ **2026-09-08 に据え置きと決めた**（docs/68 §2 ③④）——**CloudWatch は入れるが料金を入れない**ので、**昇格しても選ぶ理由が画面に出ない**。**メトリクスの粒度による警報遅延と、その料金をモデル化する段で再評価する**
+ec2	AWS::EC2::Instance	NetworkInterfaces	array<NetworkInterface>	createOnly	normal	📦	➖		--network-interfaces	ネスト型（14項目: AssociateCarrierIpAddress, AssociatePublicIpAddress, DeleteOnTermination, Description, DeviceIndex, EnaSrdSpecification, GroupSet, Ipv6AddressCount …他6件） / ENIの明示指定。**`AssociatePublicIpAddress` を含むので §11 の公開/非公開判定に要る**が、EC2は単一プロパティで決まらない（サブネットの属性との組み合わせ）。ALBの `Scheme`・RDSの `PubliclyAccessible` に相当するものがEC2には無い
+ec2	AWS::EC2::Instance	PlacementGroupName	string	createOnly	normal	📦	➖	placementGroup		クラスタ/スプレッド配置。AZ以下の物理配置なのでv1の粒度に無い。CLIは `--placement` の中
+ec2	AWS::EC2::Instance	PrivateDnsName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	PrivateDnsNameOptions	PrivateDnsNameOptions		normal	📦	➖		--private-dns-name-options	ネスト型（3項目: EnableResourceNameDnsAAAARecord, EnableResourceNameDnsARecord, HostnameType） / プライベートDNS名の形式（IPベース/リソース名ベース）。名前解決の細部
+ec2	AWS::EC2::Instance	PrivateIp	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	PrivateIpAddress	string	createOnly	normal	📦	➖	privateIpAddress		プライベートIPの固定指定。v1にアドレスの概念が無い
+ec2	AWS::EC2::Instance	PropagateTagsToVolumeOnCreation	boolean	writeOnly	normal	📦	➖	propagateTagsToVolumeOnCreation		タグをボリュームへ伝播するか。ボリューム未モデル化。`writeOnly`
+ec2	AWS::EC2::Instance	PublicDnsName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	PublicIp	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	RamdiskId	string		normal	📦	➖		--ramdisk-id	同上（RAMディスク）
+ec2	AWS::EC2::Instance	SecurityGroupIds	array<string>		normal	✅	🔨	securityGroup	--security-group-ids	**CDKは部分対応（変換が要る）**: CFnは**配列**だがCDKの `InstanceProps.securityGroup` は**単数**（追加は `instance.addSecurityGroup()`）。**近似**: 現行の門（docs/07）はSGの概念を開閉2値で表すだけで、グループIDもポート単位の許可も持たない（RDSの `VPCSecurityGroups`・ALBの `SecurityGroups` と同じ扱い）。3層分離（docs/14 §2——ノードのlisteners / 辺の宛先 / SGルール）が決まったら値を持つ
+ec2	AWS::EC2::Instance	SecurityGroups	array<string>	createOnly	normal	📦	➖		--security-groups	**名前でのSG指定**（default VPC / EC2-Classic 向けの旧経路）。VPCでは `SecurityGroupIds`（✅）を使うので、こちらは往復のために保持するだけ
+ec2	AWS::EC2::Instance	SourceDestCheck	boolean		normal	📦	➖	sourceDestCheck		送信元/宛先チェック。**NATインスタンスを作るときに無効化する**もので、v1にルーティングの概念が無い
+ec2	AWS::EC2::Instance	SsmAssociations	array<SsmAssociation>		normal	📦	➖			ネスト型（2項目: AssociationParameters, DocumentName） / SSM State Manager の関連付け。構成管理はv1の対象外。CLIは `run-instances` に無い
+ec2	AWS::EC2::Instance	State	State	readOnly	normal	📥	➖			ネスト型（2項目: Code, Name） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+ec2	AWS::EC2::Instance	SubnetId	string	createOnly	normal	📦	➖	vpcSubnets	--subnet-id	配置先サブネット。**v1にVPC/サブネットの概念が無い**（リージョンまで。docs/07 §10）。§11のパブリック/プライベート可視化を作るときに要る
+ec2	AWS::EC2::Instance	Tags	array<Tag>		normal	✅	🔨		--tag-specifications	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う。※CLIは `run-instances` では `--tag-specifications`（`--tags` ではない）
+ec2	AWS::EC2::Instance	Tenancy	string		normal	📦	➖			共有/専有/専有ホスト。**料金の前提**（provenance §2 で「共有テナンシー」に固定）だが、選ばせると実額の前提が崩れるのでv1では固定。CLIは `--placement` の中
+ec2	AWS::EC2::Instance	UserData	string		may-secret	📦	➖	userData	--user-data	起動スクリプト。**ゲームに『何をインストールするか』の概念が無い**。往復では保持する（base64のまま落とさない）が、**`sensitivity=may-secret`**——**自由記述なので資格情報やトークンが入りうる**（docs/17 §6.1）。UI・ログ・スクリーンショットではマスクし、通常セーブには入れない。**中身を走査して秘密を検出する方式は採らない**（見逃すと「安全だと表示された秘密」ができる）
+ec2	AWS::EC2::Instance	Volumes	array<Volume>		normal	📦	➖			ネスト型（2項目: Device, VolumeId） / **既存EBSボリュームの追加アタッチ**（`BlockDeviceMappings` は作成時の定義で別物）。ボリューム未モデル化。CLIは `run-instances` に無い（`attach-volume` が別コマンド）
+ec2	AWS::EC2::Instance	VpcId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::AutoScaling::AutoScalingGroup	AutoScalingGroupARN	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::AutoScaling::AutoScalingGroup	AutoScalingGroupName	string	createOnly	normal	📦	➖	autoScalingGroupName	--auto-scaling-group-name	名前。ゲームのNodeIdが相当
+asg	AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneDistribution	AvailabilityZoneDistribution		normal	📦	➖	azCapacityDistributionStrategy	--availability-zone-distribution	ネスト型（1項目: CapacityDistributionStrategy） / AZ間の分散方針。同上
+asg	AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneIds	array<string>		normal	📦	➖		--availability-zone-ids	同上
+asg	AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneImpairmentPolicy	AvailabilityZoneImpairmentPolicy		normal	📦	➖	availabilityZoneImpairmentPolicy	--availability-zone-impairment-policy	ネスト型（2項目: ImpairedZoneHealthCheckBehavior, ZonalShiftEnabled） / AZ障害時の振る舞い。**AZ障害は表現したい題材**だがv1にAZが無い
+asg	AWS::AutoScaling::AutoScalingGroup	AvailabilityZones	array<string>		normal	📦	➖		--availability-zones	配置AZ。**v1の地理階層はリージョンまで**（AZは§11のVPC=島）
+asg	AWS::AutoScaling::AutoScalingGroup	CapacityRebalance	boolean		normal	📦	➖	capacityRebalance	--capacity-rebalance	スポット中断の予兆で入れ替える。v1にスポットが無い
+asg	AWS::AutoScaling::AutoScalingGroup	CapacityReservationSpecification	CapacityReservationSpecification		normal	📦	➖		--capacity-reservation-specification	ネスト型（2項目: CapacityReservationPreference, CapacityReservationTarget） / キャパシティ予約の利用方針。**ALBの `MinimumLoadBalancerCapacity` と同じ性格**（事前確保）だが、v1に予約の概念が無い
+asg	AWS::AutoScaling::AutoScalingGroup	Context	string		normal	📦	➖		--context	予約領域（AWS内部用）。設定項目としての意味が無い
+asg	AWS::AutoScaling::AutoScalingGroup	Cooldown	string		normal	📦	➖	cooldown	--default-cooldown	**`Elastic.scale_per_min` の近似元のひとつ**だが同じものではない。実物は「スケール後この秒数は次を待つ」で、ゲームは「毎分±N台」に畳んでいる。bでスケール速度を実物寄りにするならここが対応先になる
+asg	AWS::AutoScaling::AutoScalingGroup	DefaultInstanceWarmup	integer		normal	📦	➖	defaultInstanceWarmup	--default-instance-warmup	起動したインスタンスが計算に入るまでの待ち。**スケールのラグそのもの**で、`scale_per_min` が畳んでいるもう一方の要素。bで再評価
+asg	AWS::AutoScaling::AutoScalingGroup	DeletionProtection	string		normal	📦	➖			削除保護。RDS/ALBの `DeletionProtection` と同じ性格だが、**ASGでは文字列型で新しめ**でCLI/CDKに対応が見当たらない。bで揃えて判断する
+asg	AWS::AutoScaling::AutoScalingGroup	DesiredCapacity	string		normal	✅	✅	desiredCapacity	--desired-capacity	**開始台数**（docs/43 段2で✅へ昇格。以前は「シムが持っていない」だった）。**数として読めて範囲内なら、その台数から始まる**。**未指定・参照式・範囲外のときは範囲の下限から始まり、その理由を画面に出す**——**丸めない**（`DesiredCapacity: 99` を上限へ寄せない）。**「正本の Desired を再現した」と表示するのは、読めて範囲内だったときだけ**である
+asg	AWS::AutoScaling::AutoScalingGroup	DesiredCapacityType	string		normal	📦	➖		--desired-capacity-type	台数の単位（units/vcpu/memory-mib）。v1の単位は「ユニット数」固定
+asg	AWS::AutoScaling::AutoScalingGroup	HealthCheckGracePeriod	integer		normal	📦	➖	healthCheckGracePeriod	--health-check-grace-period	起動直後にヘルスチェックを猶予する秒数。同上
+asg	AWS::AutoScaling::AutoScalingGroup	HealthCheckType	string		normal	📦	➖	healthChecks	--health-check-type	EC2 / ELB。**ALBのヘルスチェック（✅）と組で意味を持つ**——ELBを選ばないとALB側の判定が効かない。bでヘルスチェックを実装するときに一緒に扱う
+asg	AWS::AutoScaling::AutoScalingGroup	InstanceId	string	createOnly|writeOnly	normal	📦	➖		--instance-id	既存インスタンスからASGを作る。移行操作であって構成ではない
+asg	AWS::AutoScaling::AutoScalingGroup	InstanceLifecyclePolicy	InstanceLifecyclePolicy		normal	📦	➖			ネスト型（1項目: RetentionTriggers） / インスタンスのライフサイクル方針。CLI/CDKに対応が見当たらない新しめの項目
+asg	AWS::AutoScaling::AutoScalingGroup	InstanceMaintenancePolicy	InstanceMaintenancePolicy		normal	📦	➖	instanceMaintenancePolicy	--instance-maintenance-policy	ネスト型（2項目: MaxHealthyPercentage, MinHealthyPercentage） / 入れ替え時に維持する台数の下限/上限。同上
+asg	AWS::AutoScaling::AutoScalingGroup	LaunchConfigurationName	string		normal	📦	➖		--launch-configuration-name	旧世代の起動設定。LaunchTemplateが後継
+asg	AWS::AutoScaling::AutoScalingGroup	LaunchTemplate	LaunchTemplateSpecification		normal	📦	➖	launchTemplate	--launch-template	ネスト型（3項目: LaunchTemplateId, LaunchTemplateName, Version） / 起動テンプレートへの参照。**ゲームではvariantが実質これ**（インスタンスタイプを決める）
+asg	AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecificationList	array<LifecycleHookSpecification>		normal	📦	➖		--lifecycle-hook-specification-list	ネスト型（7項目: DefaultResult, HeartbeatTimeout, LifecycleHookName, LifecycleTransition, NotificationMetadata, NotificationTargetARN, RoleARN） / 起動/終了時のフック。v1に相当する表現が無い（`LifecycleHook` 型自体は対象外）
+asg	AWS::AutoScaling::AutoScalingGroup	LoadBalancerNames	array<string>		normal	📦	➖		--load-balancer-names	旧世代のCLB連携。TargetGroupARNsが後継
+asg	AWS::AutoScaling::AutoScalingGroup	MaxInstanceLifetime	integer		normal	📦	➖	maxInstanceLifetime	--max-instance-lifetime	インスタンスの最大寿命（定期入れ替え）。v1にインスタンスの個体差・寿命が無い
+asg	AWS::AutoScaling::AutoScalingGroup	MaxSize	string	required	normal	✅	✅	maxCapacity	--max-size	**`Elastic.max_units` と一致**。上限に張り付くと需要を捌けない＝図鑑の題材。**正本の値がそのままシムの上限になる**（docs/43 段2）。**`MinSize` と一組**（同上）。**`0..0` は表せない**のでカタログ既定へ戻す——シムの `Elastic` は `max_units > 0` が不変条件
+asg	AWS::AutoScaling::AutoScalingGroup	MetricsCollection	array<MetricsCollection>		normal	📦	➖		--metrics-collection	ネスト型（2項目: Granularity, Metrics） / CloudWatchへ送る集計値の指定。⚠️ **2026-09-08 に据え置きと決めた**（docs/68 §2 ③④）——**CloudWatch は入れるが料金を入れない**ので、**昇格しても選ぶ理由が画面に出ない**。**メトリクスの粒度による警報遅延と、その料金をモデル化する段で再評価する**
+asg	AWS::AutoScaling::AutoScalingGroup	MinSize	string	required	normal	✅	✅	minCapacity	--min-size	**`Elastic.min_units` と一致**。シムは `clamp(desired, min, max)` で使う。**正本の値がそのままシムの下限になる**（docs/43 段2・`iac_core::elastic`）——**取り込んだ `MinSize: 2` は 2 として効く**。**`MaxSize` と一組**で、片方でも読めなければ**範囲ぜんぶがカタログ既定へ戻る**（混ざった範囲はどのテンプレートにも実在しないため）。由来は建物インスペクタの PERFORMANCE 節に出る（`正本` / `カタログ既定`）
+asg	AWS::AutoScaling::AutoScalingGroup	MixedInstancesPolicy	MixedInstancesPolicy		normal	📦	➖	mixedInstancesPolicy	--mixed-instances-policy	ネスト型（2項目: InstancesDistribution, LaunchTemplate） / 複数インスタンスタイプ・スポットの混在。**v1の1ノード=1variant**では表せない
+asg	AWS::AutoScaling::AutoScalingGroup	NewInstancesProtectedFromScaleIn	boolean		normal	📦	➖	newInstancesProtectedFromScaleIn	--new-instances-protected-from-scale-in	新規インスタンスを縮退対象から外す。同上
+asg	AWS::AutoScaling::AutoScalingGroup	NotificationConfiguration	NotificationConfiguration	deprecated	normal	📦	➖			ネスト型（2項目: NotificationTypes, TopicARN） / **非推奨**（仕様側 deprecated。後継は `NotificationConfigurations`）。非推奨でも**設定はできる**ので、テンプレートに書いてあれば往復させる（docs/17 §4）
+asg	AWS::AutoScaling::AutoScalingGroup	NotificationConfigurations	array<NotificationConfiguration>		normal	📦	➖	notifications	--notification-configurations	ネスト型（2項目: NotificationTypes, TopicARN） / スケール時の通知（SNS）。SNSはサービス追加候補（docs/14 §4）
+asg	AWS::AutoScaling::AutoScalingGroup	PlacementGroup	string		normal	📦	➖		--placement-group	配置グループ（物理的な近接）。v1に物理配置の表現が無い
+asg	AWS::AutoScaling::AutoScalingGroup	ServiceLinkedRoleARN	string		normal	✅	➖		--service-linked-role-arn	ASGが使うサービスリンクロールのARN。⚠️ **省略すると AWS が自動で作る**ので、**印は出さない**（docs/55 §6.1 の `Optional`）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+asg	AWS::AutoScaling::AutoScalingGroup	SkipZonalShiftValidation	boolean	writeOnly	normal	📦	➖		--skip-zonal-shift-validation	ゾーンシフト検証の省略。更新操作の設定
+asg	AWS::AutoScaling::AutoScalingGroup	Tags	array<TagProperty>		normal	✅	🔨		--tags	ネスト型（3項目: Key, PropagateAtLaunch, Value） / **コスト配分タグ**（docs/15）。CDKは Tags.of(...) を使う
+asg	AWS::AutoScaling::AutoScalingGroup	TargetGroupARNs	array<string>		normal	✅	✅		--target-group-arns	**振り分け先への登録＝ゲームの辺**（LB→ASG）。**部分対応**で、ALBの `Targets` と同じく接続先の指定に相当する部分だけ（ポート・AZは未表現）。CDKは `alb.addTargets()` / `asg` をターゲットに渡す形でpropsが無い
+asg	AWS::AutoScaling::AutoScalingGroup	TerminationPolicies	array<string>		normal	📦	➖	terminationPolicies	--termination-policies	縮退時にどれを落とすか。**v1のユニットは区別が無い**（同質なので選びようがない）
+asg	AWS::AutoScaling::AutoScalingGroup	TrafficSources	array<TrafficSourceIdentifier>		normal	📦	➖		--traffic-sources	ネスト型（2項目: Identifier, Type） / トラフィック元の一般形（ALB/NLB/VPC Lattice）。TargetGroupARNsの後継だがv1はALBのみ
+asg	AWS::AutoScaling::AutoScalingGroup	VPCZoneIdentifier	array<string>		normal	📦	➖	vpcSubnets	--vpc-zone-identifier	配置サブネット。VPC=島（§11）
+asg	AWS::AutoScaling::ScalingPolicy	AdjustmentType	string		normal	📦	➖		--adjustment-type	増減の単位（台数/割合）。ステップ/シンプル方式の設定で未実装
+asg	AWS::AutoScaling::ScalingPolicy	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::AutoScaling::ScalingPolicy	AutoScalingGroupName	string	required|createOnly	normal	📦	➖	autoScalingGroup	--auto-scaling-group-name	対象ASGへの参照。**ゲームでは同じノードの一部**なので構造としては持たないが、IaC書き出しに要る
+asg	AWS::AutoScaling::ScalingPolicy	Cooldown	string		normal	📦	➖	cooldown	--cooldown	ポリシー単位のクールダウン。`AutoScalingGroup.Cooldown` と同じく `scale_per_min` の近似元
+asg	AWS::AutoScaling::ScalingPolicy	EstimatedInstanceWarmup	integer		normal	📦	➖	estimatedInstanceWarmup	--estimated-instance-warmup	起動待ち時間の見積り。**スケールのラグ**で、`scale_per_min` が畳んでいる要素のひとつ
+asg	AWS::AutoScaling::ScalingPolicy	MetricAggregationType	string		normal	📦	➖		--metric-aggregation-type	指標の集計方法（Average/Min/Max）。ステップ方式の設定で未実装
+asg	AWS::AutoScaling::ScalingPolicy	MinAdjustmentMagnitude	integer		normal	📦	➖		--min-adjustment-magnitude	割合指定時の最小増減台数。同上
+asg	AWS::AutoScaling::ScalingPolicy	PolicyName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::AutoScaling::ScalingPolicy	PolicyType	string		normal	📦	➖		--policy-type	TargetTracking / Step / Simple / PredictiveScaling。**v1はターゲット追跡の一種しか実装していないので選ばせない**（RDSの `Engine`・ALBの `Type` と同じ構図）。方式を増やすと決めた時点で✅へ昇格する
+asg	AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	PredictiveScalingConfiguration		normal	📦	➖		--predictive-scaling-configuration	ネスト型（5項目: MaxCapacityBreachBehavior, MaxCapacityBuffer, MetricSpecifications, Mode, SchedulingBufferTime） / **予測スケーリングは未実装**なので📦。**需要カーブが既知のゲームとは相性が良い題材**（先読みして先に増やす）なので、bの候補としてnoteに残す
+asg	AWS::AutoScaling::ScalingPolicy	ScalingAdjustment	integer		normal	📦	➖		--scaling-adjustment	1回の増減量。同上（シンプルスケーリング）
+asg	AWS::AutoScaling::ScalingPolicy	StepAdjustments	array<StepAdjustment>		normal	📦	➖		--step-adjustments	ネスト型（3項目: MetricIntervalLowerBound, MetricIntervalUpperBound, ScalingAdjustment） / **ステップスケーリングは未実装**なので📦（2026-07-30ユーザー指示: 未実装なら📦が正確）
+asg	AWS::AutoScaling::ScalingPolicy	TargetTrackingConfiguration	TargetTrackingConfiguration		normal	✅	✅		--target-tracking-configuration	ネスト型（4項目: CustomizedMetricSpecification, DisableScaleIn, PredefinedMetricSpecification, TargetValue） / **`Elastic.target_util` の対応先**。**部分対応**——対応しているのは `TargetValue` 相当だけ。**単位が違うので変換が要る**: ゲームの `target_util` は **0.0..=1.0 の比率**、AWSの `TargetValue` は**選んだメトリクスの単位**で表す値（CPU利用率なら通常 %）。つまり `target_util: 0.70` → `TargetValue: 70.0`（CPU利用率メトリクスの場合）。さらに `PredefinedMetricSpecification`（どの指標を追うか）は**利用率固定で選べず**、`CustomizedMetricSpecification`（カスタムメトリクス）と `DisableScaleIn` は未表現。CDKは `scaleOnCpuUtilization()` などのメソッドで表すのでpropsが無い
+asg	AWS::EC2::LaunchTemplate	DefaultVersionNumber	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::EC2::LaunchTemplate	LatestVersionNumber	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::EC2::LaunchTemplate	LaunchTemplateData	LaunchTemplateData	required|writeOnly	may-secret	📦	➖	launchTemplateData	--launch-template-data	ネスト型（30項目: BlockDeviceMappings, CapacityReservationSpecification, CpuOptions, CreditSpecification, DisableApiStop, DisableApiTermination, EbsOptimized, EnclaveOptions …他22件） / **起動設定の本体**（30項目: InstanceType / ImageId / SecurityGroups / BlockDeviceMappings / UserData / Placement / Monitoring 等）。**うち `InstanceType` はゲームのvariantが相当**する。ネスト型は1行として保持する方針（docs/15）なのでここでは展開しない——展開するならEC2の `Instance` と重複するので、**EC2側の判断を先に固めてから**再評価する
+asg	AWS::EC2::LaunchTemplate	LaunchTemplateId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+asg	AWS::EC2::LaunchTemplate	LaunchTemplateName	string	createOnly	normal	📦	➖	launchTemplateName	--launch-template-name	テンプレート名。識別子
+asg	AWS::EC2::LaunchTemplate	TagSpecifications	array<LaunchTemplateTagSpecification>	writeOnly	normal	📦	➖	tagSpecifications	--tag-specifications	ネスト型（2項目: ResourceType, Tags） / 起動するインスタンスへ付けるタグ。**ASG本体の `Tags`（✅）とは別物**——こちらは配下のインスタンス側に付く。タグ別内訳を実装するときに扱いを決める
+asg	AWS::EC2::LaunchTemplate	VersionDescription	string	writeOnly	normal	📦	➖	versionDescription	--version-description	バージョンの説明文。**テンプレートのバージョン管理はv1に無い**（変更は即時反映）
+fargate	AWS::ECS::TaskDefinition	ContainerDefinitions	array<ContainerDefinition>	createOnly	may-secret	📦	➖	addContainer()	--container-definitions	ネスト型（42項目: Command, Cpu, CredentialSpecs, DependsOn, DisableNetworking, DnsSearchDomains, DnsServers, DockerLabels …他34件） / コンテナの定義（イメージ・ポート・環境変数・**コンテナ単位の `Cpu`/`MemoryReservation`**）。**コンテナ単位のCPU/メモリはタスク全体の `Cpu`/`Memory` とは別物**で、タスクの枠内を複数コンテナへどう配分するかを決める。**v1にコンテナ構成が無い**（1ノード=1タスクを暗黙に仮定し、サイドカーも表せない）ので、**タスク全体側（✅）と一緒に対応済みとは書かない**（2026-07-31レビュー指摘）。ネスト型は1行として保持する方針（docs/15）。CDKは `taskDefinition.addContainer()` メソッド
+fargate	AWS::ECS::TaskDefinition	Cpu	string	createOnly	normal	✅	🔨	cpu	--cpu	**タスク全体のvCPU量**（コンテナ単位の割当とは別）。**✅/🔨は「aで明示プロパティとして保持し前面に出す」という目標**であって、**現状はプロパティとして未保持**——0.5 vCPU という値は variant名（`task-0.5vcpu`）・単価（$0.02528/時）・`unit_label`（vCPU時間(0.5vCPU)）に**埋まっているだけ**で、シムが読む変数ではない。したがって**Cpuを増やしてもCPU軸の容量は増えない**（`resources` 未指定＝全軸 `capacity_rps`=90）。料金の**構造**だけは対応済み（★優先-2で `vcpu`/`memory` の2明細に分けた理由がこれ）。**aの対象は `Memory` と対**——値域だけでなく**無効な組合せを拒否する検証**まで含む（Fargateは 0.25vCPU=0.5〜2GB、0.5vCPU=1〜4GB のように有効な組合せ表が決まっている）
+fargate	AWS::ECS::TaskDefinition	EnableFaultInjection	boolean	createOnly	normal	📦	➖	enableFaultInjection	--enable-fault-injection	障害注入の有効化。**障害を起こす題材としては魅力的**（FIS連携）だがv1に故障注入の機構が無い。ジョブ（07 §11.2-2）が近いのでbで関係を整理する
+fargate	AWS::ECS::TaskDefinition	EphemeralStorage	EphemeralStorage	createOnly	normal	✅	🔨	ephemeralStorageGiB	--ephemeral-storage	ネスト型（1項目: SizeInGiB） / タスクに付く一時ストレージ（GiB）。**20GiBを超えると課金される**ので料金構造に効く。**IO軸の容量**にも関わりうるのでbで再評価
+fargate	AWS::ECS::TaskDefinition	ExecutionRoleArn	string	createOnly	normal	✅	➖	executionRole	--execution-role-arn	イメージ取得・ログ出力に**コンテナエージェントが**使うロールのARN。⚠️ **CFn の必須ではないが、AWS 公式が `conditional` と明記**——**ECR から取得できず `awslogs` も書けない**ので、**Fargate は実質起動しない**。⚠️ **鍵の印を出す**（docs/55 §6.1 の `Expected`）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+fargate	AWS::ECS::TaskDefinition	Family	string	createOnly	normal	📦	➖	family	--family	タスク定義の名前。識別子
+fargate	AWS::ECS::TaskDefinition	InferenceAccelerators	array<InferenceAccelerator>	createOnly|deprecated	normal	📦	➖			ネスト型（2項目: DeviceName, DeviceType） / **非推奨**（Elastic Inference は新規利用不可）。往復のため保持する。シムに推論アクセラレータの概念は無い
+fargate	AWS::ECS::TaskDefinition	IpcMode	string	createOnly	normal	📦	➖	ipcMode	--ipc-mode	コンテナ間のIPC名前空間。**Fargateでは使えない**
+fargate	AWS::ECS::TaskDefinition	Memory	string	createOnly	normal	✅	🔨	memoryLimitMiB	--memory	**タスク全体のメモリ量**（コンテナ単位の `MemoryReservation` とは別）。`Cpu` と同じ状態で、**プロパティとしては未保持**（1GB という値は単価 $0.00553/時 と `unit_label` に埋まっているだけ）。**メモリ軸の容量にも未反映**。**`Cpu` と1組**なので、aでは**組合せ表による検証**（無効な組合せを拒否）まで実装対象にする
+fargate	AWS::ECS::TaskDefinition	NetworkMode	string	createOnly	normal	📦	➖	networkMode	--network-mode	awsvpc / bridge / host。**Fargateは awsvpc 固定**なので選択肢が無い
+fargate	AWS::ECS::TaskDefinition	PidMode	string	createOnly	normal	📦	➖	pidMode	--pid-mode	PID名前空間。同上
+fargate	AWS::ECS::TaskDefinition	PlacementConstraints	array<TaskDefinitionPlacementConstraint>	createOnly	normal	📦	➖	placementConstraints	--placement-constraints	ネスト型（2項目: Expression, Type） / 配置の制約。**Fargateでは使えない**（EC2起動タイプ向け）
+fargate	AWS::ECS::TaskDefinition	ProxyConfiguration	ProxyConfiguration	createOnly	normal	📦	➖	proxyConfiguration	--proxy-configuration	ネスト型（3項目: ContainerName, ProxyConfigurationProperties, Type） / App Meshのサイドカープロキシ。v1にサービスメッシュが無い
+fargate	AWS::ECS::TaskDefinition	RequiresCompatibilities	array<string>	createOnly	normal	📦	➖		--requires-compatibilities	EC2 / FARGATE / EXTERNAL。**v1のfargateはFargate固定で選ばせない**（RDSの `Engine`・ALBの `Type` と同じ構図）。ECS on EC2 はサービス追加候補（docs/14 §4）。CDKは `FargateTaskDefinition` というクラス自体が固定するのでpropsが無い
+fargate	AWS::ECS::TaskDefinition	RuntimePlatform	RuntimePlatform	createOnly	normal	📦	🔨	runtimePlatform	--runtime-platform	ネスト型（2項目: CpuArchitecture, OperatingSystemFamily） / CPUアーキテクチャ（x86_64 / ARM64）とOS。**ARM64は単価が安い**ので料金構造に効きうるが、v1にアーキテクチャの概念が無い。bの候補
+fargate	AWS::ECS::TaskDefinition	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKは Tags.of(...)
+fargate	AWS::ECS::TaskDefinition	TaskDefinitionArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+fargate	AWS::ECS::TaskDefinition	TaskRoleArn	string	createOnly	normal	✅	➖	taskRole	--task-role-arn	タスク（アプリ）が使うIAMロールのARN。⚠️ **アプリが AWS を呼ぶときだけ要る**ので、**印は出さない**（docs/55 §6.1 の `Optional`）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+fargate	AWS::ECS::TaskDefinition	Volumes	array<Volume>	createOnly	normal	📦	➖	volumes	--volumes	ネスト型（7項目: ConfiguredAtLaunch, DockerVolumeConfiguration, EFSVolumeConfiguration, FSxWindowsFileServerVolumeConfiguration, Host, Name, S3FilesVolumeConfiguration） / マウントするボリューム（EFS等）。v1に永続ボリュームの概念が無い
+fargate	AWS::ECS::Service	AvailabilityZoneRebalancing	enum(ENABLED,DISABLED)		normal	📦	➖	availabilityZoneRebalancing	--availability-zone-rebalancing	AZ間の再配置。**v1の地理階層はリージョンまで**（AZは§11）
+fargate	AWS::ECS::Service	CapacityProviderStrategy	array<CapacityProviderStrategyItem>		normal	📦	➖	capacityProviderStrategies	--capacity-provider-strategy	ネスト型（3項目: Base, CapacityProvider, Weight） / FARGATE と FARGATE_SPOT の配分。**スポットは大幅に安い**ので料金構造の題材になるが、v1にスポット（中断のリスクと引き換えに安い）の概念が無い。bの候補
+fargate	AWS::ECS::Service	Cluster	string	createOnly	normal	📦	➖	cluster	--cluster	所属クラスタへの参照。**ゲームではノードが独立していてクラスタの概念が無い**が、IaC書き出しには要るので保持する
+fargate	AWS::ECS::Service	DeploymentConfiguration	DeploymentConfiguration		normal	📦	➖		--deployment-configuration	ネスト型（9項目: Alarms, BakeTimeInMinutes, CanaryConfiguration, DeploymentCircuitBreaker, LifecycleHooks, LinearConfiguration, MaximumPercent, MinimumHealthyPercent …他1件） / デプロイ中に維持する台数の割合（`MinimumHealthyPercent`/`MaximumPercent`）とアラーム連動。**v1に「デプロイ」という操作が無い**（構成変更は即時反映）。CDKは `minHealthyPercent`/`maxHealthyPercent`/`deploymentAlarms` の個別propsに展開されており一対一でない
+fargate	AWS::ECS::Service	DeploymentController	DeploymentController		normal	📦	➖	deploymentController	--deployment-controller	ネスト型（1項目: Type） / ECS / CODE_DEPLOY / EXTERNAL（Blue/Green）。同上
+fargate	AWS::ECS::Service	DesiredCount	integer		normal	✅	🔨	desiredCount	--desired-count	**希望タスク数**。ASGの `DesiredCapacity` と同じ構図で、シムは初期ユニット数に `Elastic.min_units` を使っており**これを持っていない**。開始時点の台数を選ばせるなら✅として効かせる
+fargate	AWS::ECS::Service	EnableECSManagedTags	boolean		normal	📦	➖	enableECSManagedTags	--enable-ecs-managed-tags	ECSが自動で付けるタグ。タグ別内訳を実装するときに扱いを決める
+fargate	AWS::ECS::Service	EnableExecuteCommand	boolean		normal	📦	➖	enableExecuteCommand	--enable-execute-command	実行中コンテナへのシェル接続（ECS Exec）。運用操作でありv1に相当が無い
+fargate	AWS::ECS::Service	ForceNewDeployment	ForceNewDeployment	writeOnly	normal	📦	➖		--force-new-deployment	ネスト型（2項目: EnableForceNewDeployment, ForceNewDeploymentNonce） / 強制再デプロイ。更新操作の設定で構成ではない
+fargate	AWS::ECS::Service	HealthCheckGracePeriodSeconds	integer		normal	📦	➖	healthCheckGracePeriod	--health-check-grace-period-seconds	起動直後にALBのヘルスチェックを猶予する秒数。**ALBのヘルスチェック（✅）とASGの同名項目と組**で、bでヘルスチェックを実装するときに一緒に扱う
+fargate	AWS::ECS::Service	LaunchType	enum(EC2,FARGATE,EXTERNAL)		normal	📦	➖		--launch-type	EC2 / FARGATE / EXTERNAL。`RequiresCompatibilities` と同じくFargate固定。CDKは `FargateService` クラスが固定するのでpropsが無い
+fargate	AWS::ECS::Service	LoadBalancers	array<LoadBalancer>		normal	✅	✅		--load-balancers	ネスト型（5項目: AdvancedConfiguration, ContainerName, ContainerPort, LoadBalancerName, TargetGroupArn） / ALBのターゲットグループへの登録＝**ゲームの辺**（LB→Fargate）。**部分対応**——ALBの `Targets`・ASGの `TargetGroupARNs` と同じく接続先の指定に相当する部分だけで、コンテナ名・コンテナポートは未表現。CDKは `alb.addTargets()` 側で表す
+fargate	AWS::ECS::Service	Monitoring	MonitoringConfiguration	writeOnly	normal	📦	➖		--monitoring	ネスト型（1項目: MetricConfigurations） / 監視設定。⚠️ **2026-09-08 に据え置きと決めた**（docs/68 §2 ③④）——**CloudWatch は入れるが料金を入れない**ので、**昇格しても選ぶ理由が画面に出ない**。**メトリクスの粒度による警報遅延と、その料金をモデル化する段で再評価する**
+fargate	AWS::ECS::Service	Name	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+fargate	AWS::ECS::Service	NetworkConfiguration	NetworkConfiguration		normal	📦	➖	vpcSubnets/securityGroups/assignPublicIp	--network-configuration	ネスト型（1項目: AwsvpcConfiguration） / サブネット・SG・**パブリックIPの割当**。**`AssignPublicIp` は§11のパブリック可視化に直結**するが、ネスト型は1行として保持する方針。CDKでは3つの個別propsに展開されており一対一でない
+fargate	AWS::ECS::Service	PlacementConstraints	array<PlacementConstraint>		normal	📦	➖	placementConstraints	--placement-constraints	ネスト型（2項目: Expression, Type） / 同上
+fargate	AWS::ECS::Service	PlacementStrategies	array<PlacementStrategy>		normal	📦	➖	placementStrategies	--placement-strategies	ネスト型（2項目: Field, Type） / タスクの分散方針（AZ分散・ビンパック）。**Fargateでは使えない**
+fargate	AWS::ECS::Service	PlatformVersion	string		normal	📦	➖	platformVersion	--platform-version	Fargateのプラットフォームバージョン。v1にバージョン差の表現が無い
+fargate	AWS::ECS::Service	PropagateTags	enum(SERVICE,TASK_DEFINITION)		normal	📦	➖	propagateTags	--propagate-tags	タグをタスクへ伝播するか。同上
+fargate	AWS::ECS::Service	Role	string	createOnly	normal	✅	➖		--role	旧世代のサービスロール（Classic ELB＋EC2起動タイプ用）。Fargateでは使わない。⚠️ **書かないほうが普通**なので、**印は出さない**（docs/55 §6.1 の `Optional`）——⚠️ **ここに印を出すと「書かないのが正しい」ものを警告することになる**。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+fargate	AWS::ECS::Service	SchedulingStrategy	enum(DAEMON,REPLICA)	createOnly	normal	📦	➖		--scheduling-strategy	REPLICA / DAEMON。**Fargateは REPLICA のみ**なので選択肢が無い
+fargate	AWS::ECS::Service	ServiceArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+fargate	AWS::ECS::Service	ServiceConnectConfiguration	ServiceConnectConfiguration	writeOnly	normal	📦	➖	serviceConnectConfiguration	--service-connect-configuration	ネスト型（5項目: AccessLogConfiguration, Enabled, LogConfiguration, Namespace, Services） / ECS Service Connect（サービス間通信の管理）。**辺の一般化（docs/14 §2）と関係する**のでそこで判断
+fargate	AWS::ECS::Service	ServiceName	string	createOnly	normal	📦	➖	serviceName	--service-name	サービス名。ゲームのNodeIdが相当
+fargate	AWS::ECS::Service	ServiceRegistries	array<ServiceRegistry>		normal	📦	➖	cloudMapOptions	--service-registry-arn	ネスト型（4項目: ContainerName, ContainerPort, Port, RegistryArn） / Cloud Mapへのサービス登録（サービスディスカバリ）。**Route 53はサービス追加候補**（docs/14 §4）
+fargate	AWS::ECS::Service	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / コスト配分タグ（TaskDefinition.Tagsと同じ）
+fargate	AWS::ECS::Service	TaskDefinition	string		normal	📦	➖	taskDefinition	--task-definition	使うタスク定義への参照。**ゲームではvariantが実質これ**
+fargate	AWS::ECS::Service	VolumeConfigurations	array<ServiceVolumeConfiguration>	writeOnly	normal	📦	➖	volumeConfigurations	--volume-configurations	ネスト型（2項目: ManagedEBSVolume, Name） / サービス単位のボリューム設定。v1に永続ボリュームが無い
+fargate	AWS::ECS::Service	VpcLatticeConfigurations	array<VpcLatticeConfiguration>		normal	📦	➖	vpcLatticeConfigurations	--vpc-lattice-configurations	ネスト型（3項目: PortName, RoleArn, TargetGroupArn） / VPC Lattice連携。v1にサービスネットワークが無い
+fargate	AWS::ECS::Cluster	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+fargate	AWS::ECS::Cluster	CapacityProviders	array<string>		normal	📦	➖	enableFargateCapacityProviders	--capacity-providers	使える容量提供者（FARGATE / FARGATE_SPOT）。`Service.CapacityProviderStrategy` と組でスポットの題材
+fargate	AWS::ECS::Cluster	ClusterName	string	createOnly	normal	📦	➖	clusterName	--cluster-name	クラスタ名。識別子
+fargate	AWS::ECS::Cluster	ClusterSettings	array<ClusterSettings>		normal	📦	➖	containerInsights	--settings	ネスト型（2項目: Name, Value） / Container Insights の有効化。**有効にすると課金が増える**のでbの候補。CDKは `containerInsights` という個別propsに展開されており一対一でない
+fargate	AWS::ECS::Cluster	Configuration	ClusterConfiguration		normal	📦	➖	executeCommandConfiguration	--configuration	ネスト型（2項目: ExecuteCommandConfiguration, ManagedStorageConfiguration） / ECS Execのログ出力先など。運用設定
+fargate	AWS::ECS::Cluster	DefaultCapacityProviderStrategy	array<CapacityProviderStrategyItem>		normal	📦	➖	defaultCapacityProviderStrategy	--default-capacity-provider-strategy	ネスト型（3項目: Base, CapacityProvider, Weight） / 同上（既定の配分）
+fargate	AWS::ECS::Cluster	ServiceConnectDefaults	ServiceConnectDefaults	writeOnly	normal	📦	➖	defaultCloudMapNamespace	--service-connect-defaults	ネスト型（1項目: Namespace） / Service Connectの既定名前空間。`Service.ServiceConnectConfiguration` と同じ扱い
+fargate	AWS::ECS::Cluster	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / 同上
+lambda	AWS::Lambda::Function	Architectures	array<string>		normal	✅	✅	architecture	--architectures	x86_64 / arm64。**arm64は実行時間ベースの単価が20%安い**（duration / provisioned）。**2026-08-04に✅へ昇格**（docs/22 §4.2・手順2'-b）——**variantは `MemorySize` × `Architectures` から導出**する形にした（`mem-128` / `mem-128-arm64`。正本はCFnプロパティで、variantは導出値）。**リクエスト単価と `/tmp` は同額**（安くなるのは実行時間ベースの2軸だけ）。**性能差は付けていない**——`capacity_rps` / `base_latency_ms` / `cold_start_ms` はx86_64 と据え置き（ワークロード次第で一次資料に数値が無い・決定5）。**未指定は正本へ書き足さず、導出のときだけ x86_64** として扱う（決定3。`mem-128` を置いても `Architectures` は書かない）。**要素がちょうど1つのリスト**だけ読み、空・複数値・参照式・未対応値は`Unplaced`（汎用外観＋「シムに効いていない」報告）
+lambda	AWS::Lambda::Function	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+lambda	AWS::Lambda::Function	CapacityProviderConfig	CapacityProviderConfig		normal	📦	➖			ネスト型（1項目: LambdaManagedInstancesCapacityProviderConfig） / キャパシティプロバイダの設定（Managed Instances 系）。v1の粒度に無い
+lambda	AWS::Lambda::Function	Code	Code	required	has-sensitive-child	📦	➖	code	--code	ネスト型（7項目: ImageUri, S3Bucket, S3Key, S3ObjectStorageMode, S3ObjectVersion, SourceKMSKeyArn, ZipFile） / may-secretの子: .ZipFile（マスク・セーブ除外） / 関数の中身（S3参照 / **`ZipFile` でインラインコード** / イメージURI）。**`ZipFile` の子だけ `may-secret`**——インラインコードに資格情報が書かれうる。**親ごとマスクしない**（`S3Bucket`/`S3Key`/`ImageUri` はただの参照で、除外すると秘密を含まない参照まで往復が壊れる。2026-07-31レビュー指摘）。ゲームに『何が動いているか』の概念が無い
+lambda	AWS::Lambda::Function	CodeSigningConfigArn	string		normal	📦	➖	codeSigningConfig	--code-signing-config-arn	コード署名設定の**参照**。改ざん防止の仕組みでシムに効かない
+lambda	AWS::Lambda::Function	DeadLetterConfig	DeadLetterConfig		normal	📦	🔨	deadLetterQueue	--dead-letter-config	ネスト型（1項目: TargetArn） / 失敗したイベントの送り先（SQS/SNSの**参照**）。**イベント駆動の要点**だが、v1にリトライ・失敗の概念が無い（docs/14「イベント駆動の接続」）
+lambda	AWS::Lambda::Function	Description	string		normal	📦	➖	description	--description	説明文。表示のみ
+lambda	AWS::Lambda::Function	DurableConfig	DurableConfig		normal	📦	➖			ネスト型（3項目: ExecutionTimeout, KMSKeyArn, RetentionPeriodInDays） / 永続実行の設定。長時間実行の話で、v1のtick粒度（1分）と噛み合わない
+lambda	AWS::Lambda::Function	Environment	Environment		may-secret	📦	➖	environment	--environment	ネスト型（1項目: Variables） / 環境変数。**`sensitivity=may-secret`**——**自由記述なので資格情報やトークンが入りうる**（docs/17 §6.1）。保持はするがマスクし、通常セーブには入れない。**中身を走査して秘密を検出する方式は採らない**
+lambda	AWS::Lambda::Function	EphemeralStorage	EphemeralStorage		normal	✅	✅	ephemeralStorageSize	--ephemeral-storage	ネスト型（1項目: Size） / `/tmp` の容量。**512MBを超えると課金される**ので料金構造に効く。**2026-08-04に `sim_effect` を✅へ**（docs/22 手順2）——超過ぶん（GB）× 枠を握る時間 × 実行回数 を **GB秒**として課金する。単価は Pricing API から実取得（`catalog-provenance.md#aws-lambda-mem-128-ephemeral-storage`）。Fargateの `TaskDefinition.EphemeralStorage` を✅にしたのと**同じ基準**（同一サービス内の課金。CloudWatch料金で📦にした `Monitoring` とは別）
+lambda	AWS::Lambda::Function	FileSystemConfigs	array<FileSystemConfig>		normal	📦	🔨	filesystem	--file-system-configs	ネスト型（2項目: Arn, LocalMountPath） / EFSマウントの**参照**。v1にファイルシステムの概念が無い
+lambda	AWS::Lambda::Function	FunctionName	string	createOnly	normal	📦	➖	functionName	--function-name	関数名。ゲームのNodeIdが相当（docs/15の線引きで識別子は📦）
+lambda	AWS::Lambda::Function	FunctionScalingConfig	FunctionScalingConfig		normal	📦	🔨			ネスト型（2項目: MaxExecutionEnvironments, MinExecutionEnvironments） / 関数単位のスケーリング設定。**未実装の方式は📦**（ASGの予測/ステップスケーリングと同じ扱い）
+lambda	AWS::Lambda::Function	Handler	string		normal	📦	➖	handler	--handler	エントリポイント。中身の話なのでシムに効かない
+lambda	AWS::Lambda::Function	ImageConfig	ImageConfig		normal	📦	➖		--image-config	ネスト型（3項目: Command, EntryPoint, WorkingDirectory） / コンテナイメージ利用時の上書き（ENTRYPOINT等）。`PackageType=Image` とセット
+lambda	AWS::Lambda::Function	KmsKeyArn	string		normal	📦	➖	environmentEncryption	--kms-key-arn	環境変数の暗号化に使う鍵の**参照**。**参照なので `may-secret` にはしない**
+lambda	AWS::Lambda::Function	Layers	array<string>		normal	📦	🔨	layers	--layers	レイヤーの**参照**（ARN配列）。共有コードの話でシムに効かない
+lambda	AWS::Lambda::Function	LoggingConfig	LoggingConfig		normal	📦	🔨	loggingFormat / applicationLogLevel	--logging-config	ネスト型（4項目: ApplicationLogLevel, LogFormat, LogGroup, SystemLogLevel） / ログの形式・レベル・送り先。**CloudWatch Logsの料金**は provenance §3 で ⬜v1除外。⚠️ **2026-09-08 に据え置きと決めた**（docs/68 §2 ③④）——**今回 `LogGroup` は置かない**ので、**`LogGroup` の取り込み料金をモデル化する段で再評価する**
+lambda	AWS::Lambda::Function	MemorySize	integer		normal	✅	✅	memorySize	--memory-size	**variant そのもの**（`mem-128` / `mem-1024`）。**レイテンシと料金に効いている**——`base_latency_ms` 45→15ms、GB秒課金の `pt_to_unit` 0.005625→0.015。**ただし容量には効いていない**（`capacity_rps` は両方400）——docs/16 §3.3 の「CPUはメモリ設定から導出」はS3保留中で未実装。実単位化が入れば容量にも効く
+lambda	AWS::Lambda::Function	PackageType	enum(Image,Zip)	createOnly	normal	📦	🔨		--package-type	Zip / Image。CDKはコンストラクタが別（`Function` vs `DockerImageFunction`）
+lambda	AWS::Lambda::Function	PublishToLatestPublished	boolean	writeOnly	normal	📦	➖			更新時に自動でバージョンを発行するか。`writeOnly`。デプロイ運用の話
+lambda	AWS::Lambda::Function	RecursiveLoop	RecursiveLoop		normal	📦	🔨		--recursive-loop	再帰呼び出しの検出時に止めるか（CLIは **`put-function-recursion-config`**）。**v1は需要駆動の循環辺を拒否**している（07 §11）ので、そもそも再帰が作れない
+lambda	AWS::Lambda::Function	ReservedConcurrentExecutions	integer		normal	✅	✅	reservedConcurrentExecutions	--reserved-concurrent-executions	**予約並行実行数**（CLIは `create-function` ではなく **`put-function-concurrency`**）。**2026-08-03に✅へ昇格**（docs/19 手順3）——シムが同時実行数を状態として持つようになった。**アカウントの並行実行枠（リージョンごと・既定1000）の予約**で、その関数の上限であると同時に**他の関数から枠を取り置く**（他が使えなくなる）。※**実行中の環境数やウォーム環境の下限ではない**——環境はオンデマンドで作られる。シムでの効き方: 到着rps × 実行時間（`base_latency_ms`）を**スロット**に直し、予約済みは `min(要求, 予約数)`、未予約は残りのプールを需要比で分ける（docs/19 §3）。**上限は `枠 ÷ 実行時間`**（45msなら約22,000rps）。**`0` は未設定ではない**——実物の「関数を止める」操作で、全呼び出しがthrottleされる。**参照式や範囲外の値はシムへ射影できない**ものとして扱い、既定値へ黙って倒さず理由を画面へ出す（docs/19 §7）。**同一リージョンの予約合計がアカウント枠を超える構成は構成エラー**（実物でも作れない）
+lambda	AWS::Lambda::Function	Role	string	required	normal	✅	➖	role	--role	実行ロールの**参照**（ARN）。参照であって秘密の本文ではないので保持する。⚠️ **`required`**（スキーマ実測）——**空のままでは CFn がデプロイを拒否する**ので、**盤面の鍵の印はこの行を読む**（docs/55 §6.1 の `Required`）。⚠️ **`Ref` ではなく `Fn::GetAtt(Arn)` が要る**——**`Ref` はロール名を返す**（docs/55 §6.1.1）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+lambda	AWS::Lambda::Function	Runtime	string		normal	📦	🔨	runtime	--runtime	**RDSの `Engine`・EC2の `ImageId` と同じ構図**——v1では選ばせない（Roleで振る舞いが決まる）。中身を選ばせると決めたら✅へ昇格する
+lambda	AWS::Lambda::Function	RuntimeManagementConfig	RuntimeManagementConfig		normal	📦	➖	runtimeManagementMode		ネスト型（2項目: RuntimeVersionArn, UpdateRuntimeOn） / ランタイム更新の方式（Auto / FunctionUpdate / Manual）。運用の話
+lambda	AWS::Lambda::Function	SnapStart	SnapStart	writeOnly	normal	📦	🔨	snapStart	--snap-start	ネスト型（1項目: ApplyOn） / 初期化済みスナップショットからの復元（**コールドスタート短縮**）。レイテンシに効くが、シムにコールドスタートの概念が無い。`writeOnly`
+lambda	AWS::Lambda::Function	SnapStartResponse	SnapStartResponse	readOnly	normal	📥	➖			ネスト型（2項目: ApplyOn, OptimizationStatus） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+lambda	AWS::Lambda::Function	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う
+lambda	AWS::Lambda::Function	TenancyConfig	TenancyConfig	createOnly	normal	📦	➖			ネスト型（1項目: TenantIsolationMode） / テナンシー設定。EC2の `Tenancy` と同じく料金の前提に関わるが、v1では選ばせない
+lambda	AWS::Lambda::Function	Timeout	integer		normal	✅	✅	timeout	--timeout	**実行時間の上限**。**2026-08-04に✅へ昇格**（docs/22 §4.1・手順1）。**`duration` の上限ではなく「失敗」**——実物はタイムアウトした呼び出しを**短縮して成功させない**。シムでの効き方: 時間を3つに分け、`occupied = min(実行時間, Timeout)` が枠を握る時間、`timeout_duration = 実行時間 + コールドスタート` が判定用、超えたぶんは `timed_out_rps` として失敗する（`throttled`・`dropped` と別の箱）。**追加レイテンシは判定にだけ効き、スロット需要は太らない**（docs/21 の近似と両立）。**未指定は正本へ書き足さず、導出のときだけ実物の既定3秒**を当てる。参照式・範囲外は `Unresolved` として報告し「効かない」側へ倒す
+lambda	AWS::Lambda::Function	TracingConfig	TracingConfig		normal	📦	🔨	tracing	--tracing-config	ネスト型（1項目: Mode） / X-Rayトレース。**追加料金はX-Rayの料金**で、本作に追跡サービスが無い（`Monitoring` をCloudWatch料金で📦にしたのと同じ理由）。**性能そのものには影響しない**
+lambda	AWS::Lambda::Function	VpcConfig	VpcConfig		normal	✅	🔨	vpc / vpcSubnets / securityGroups	--vpc-config	ネスト型（3項目: Ipv6AllowedForDualStack, SecurityGroupIds, SubnetIds） / **VPC Lambda か通常の Lambda か**——実システムの選択肢として大きい（2026-07-31ユーザー指摘）。中身は `SecurityGroupIds` + `SubnetIds` + `Ipv6AllowedForDualStack`。**近似**: 現行の門（docs/07）はSGを開閉2値で表すだけで、グループIDもサブネットも持たない（RDSの `VPCSecurityGroups`・ALB/EC2の SG と同じ扱い）。**§11のパブリック/プライベート可視化にも直結**する。**CDKは部分対応**——`vpc`/`vpcSubnets`/`securityGroups` の3propsに割れる
+lambda	AWS::Lambda::Alias	AliasArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+lambda	AWS::Lambda::Alias	Description	string		normal	📦	➖	description	--description	エイリアスの説明。**`Function.Description` とは別物**なので別行
+lambda	AWS::Lambda::Alias	FunctionName	string	required|createOnly	normal	📦	➖		--function-name	エイリアスが指す関数の**参照**
+lambda	AWS::Lambda::Alias	FunctionVersion	string	required	normal	📦	➖	version	--function-version	エイリアスが指すバージョン。バージョンの概念が無い
+lambda	AWS::Lambda::Alias	Name	string	required|createOnly	normal	📦	➖	aliasName	--name	エイリアス名（`prod` 等）。**v1にバージョン・エイリアスの概念が無い**
+lambda	AWS::Lambda::Alias	ProvisionedConcurrencyConfig	ProvisionedConcurrencyConfiguration		normal	✅	✅	provisionedConcurrentExecutions	--provisioned-concurrent-executions	ネスト型（1項目: ProvisionedConcurrentExecutions） / **プロビジョニング済み同時実行数**。事前に初期化した環境を用意しておくもので、効くのは**コールドスタート＝レイテンシ**（と追加料金）。シムにコールドスタートの概念が無い。**CLIは `put-provisioned-concurrency-config`**（別コマンド）
+lambda	AWS::Lambda::Alias	RoutingConfig	AliasRoutingConfiguration		normal	📦	🔨	additionalVersions	--routing-config	ネスト型（1項目: AdditionalVersionWeights） / **重み付きルーティング**（カナリアリリース）。v1の辺は重みを持たない（LBの容量加重分配とは別の概念）
+lambda	AWS::Lambda::Version	CodeSha256	string	createOnly	normal	📦	➖	codeSha256	--code-sha256	発行時にコードのハッシュを検証する値。**ハッシュであって秘密ではない**
+lambda	AWS::Lambda::Version	Description	string	createOnly	normal	📦	➖	description	--description	バージョンの説明。**`Function.Description` とは別物**
+lambda	AWS::Lambda::Version	FunctionArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+lambda	AWS::Lambda::Version	FunctionName	string	required|createOnly	normal	📦	➖		--function-name	バージョンが属する関数の**参照**
+lambda	AWS::Lambda::Version	FunctionScalingConfig	FunctionScalingConfig		normal	📦	🔨			ネスト型（2項目: MaxExecutionEnvironments, MinExecutionEnvironments） / 同上（バージョンに付ける版）
+lambda	AWS::Lambda::Version	ProvisionedConcurrencyConfig	ProvisionedConcurrencyConfiguration	createOnly	normal	✅	✅			ネスト型（1項目: ProvisionedConcurrentExecutions） / 同上（バージョンに付ける版）
+lambda	AWS::Lambda::Version	RuntimePolicy	RuntimePolicy	createOnly	normal	📦	➖			ネスト型（2項目: RuntimeVersionArn, UpdateRuntimeOn） / 同上（バージョンに固定する版）
+lambda	AWS::Lambda::Version	Version	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sqs	AWS::SQS::Queue	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sqs	AWS::SQS::Queue	ContentBasedDeduplication	boolean		normal	📦	🔨	contentBasedDeduplication		**FIFO専用**。本文のハッシュで重複を排除する。`FifoQueue` とセットで、重複排除の概念がv1に無い
+sqs	AWS::SQS::Queue	DeduplicationScope	string		normal	📦	🔨	deduplicationScope		**FIFO専用**。重複排除の単位（キュー全体 / メッセージグループ）。`FifoThroughputLimit` と組で**実効スループットが変わる**
+sqs	AWS::SQS::Queue	DelaySeconds	integer		normal	📦	🔨	deliveryDelay		**遅延キュー**。投入から見えるまでの待ち時間で、実物では滞留の形が変わる
+sqs	AWS::SQS::Queue	FifoQueue	boolean	createOnly	normal	📦	🔨	fifo		**標準キューかFIFOキューか**（2026-07-31ユーザーが選択肢として指摘）。実物では**まったく別物**——①順序保証 ②重複排除 ③スループット上限（FIFOは300 TPS・バッチ込み3000。標準は**ほぼ無制限**）。v1のQueue Roleは**標準キュー相当のみ**なので📦。**効かせると決めた時点で✅へ昇格**（ALBの `Type`・RDSの `Engine` と同じ構図）。`createOnly`——後から切り替えられない
+sqs	AWS::SQS::Queue	FifoThroughputLimit	string		normal	📦	🔨	fifoThroughputLimit		**FIFO専用**。グループ単位の高スループットを使うか。**実物ではスループット上限が10倍変わる**（perQueue / perMessageGroupId）
+sqs	AWS::SQS::Queue	KmsDataKeyReusePeriodSeconds	integer		normal	📦	➖	dataKeyReuse		データキーの再利用期間。**短いほどKMS呼び出しが増える**が、KMSはv1に無い
+sqs	AWS::SQS::Queue	KmsMasterKeyId	string		normal	📦	➖	encryptionMasterKey		暗号化に使うKMS鍵の**参照**。**参照であって秘密の本文ではない**（docs/15の線引き）
+sqs	AWS::SQS::Queue	MaximumMessageSize	integer		normal	📦	🔨	maxMessageSizeBytes		最大メッセージサイズ（既定256KB）。**実物では64KB単位でリクエスト数が増える**ので料金に効く。v1にメッセージのサイズという概念が無い
+sqs	AWS::SQS::Queue	MessageRetentionPeriod	integer		normal	📦	🔨	retentionPeriod		**保持期間**（既定4日・最大14日）。docs/16 の `QueueQuota.retention` が受け皿だが、**シムに期限切れの概念が無い**（`backlog` は溜まるだけで消えない）。実物では溢れる前に古いメッセージが消える
+sqs	AWS::SQS::Queue	QueueName	string	createOnly	normal	📦	➖	queueName	--queue-name	キュー名。ゲームのNodeIdが相当（docs/15の線引きで識別子は📦）。**FIFOでは `.fifo` 接尾辞が必須**という制約がある
+sqs	AWS::SQS::Queue	QueueUrl	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sqs	AWS::SQS::Queue	ReceiveMessageWaitTimeSeconds	integer		normal	📦	🔨	receiveMessageWaitTime		**ロングポーリング**。0だとショートポーリングになり、**空の受信リクエストが増えて料金が上がる**——SQSはリクエスト数課金なので実物では効く。v1は受信をリクエストとして数えていない
+sqs	AWS::SQS::Queue	RedriveAllowPolicy	object|string		normal	📦	➖	redriveAllowPolicy		**このキューをDLQとして使えるソース**の制限。DLQ運用の細部
+sqs	AWS::SQS::Queue	RedrivePolicy	object|string		normal	📦	🔨	deadLetterQueue		**DLQへの退避条件**（`maxReceiveCount` と送り先の参照）。**失敗とリトライはイベント駆動の要点**（docs/14「イベント駆動の接続」）だが、v1に失敗・再試行の概念が無い
+sqs	AWS::SQS::Queue	SqsManagedSseEnabled	boolean		normal	📦	➖	encryption		SQS管理の暗号化（SSE-SQS）。KMSを使わない簡易版で、追加料金なし
+sqs	AWS::SQS::Queue	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う。**SQSで✅はこれだけ**——容量（`capacity_rps`）に対応するCFnプロパティが存在しないため
+sqs	AWS::SQS::Queue	VisibilityTimeout	integer		normal	📦	🔨	visibilityTimeout		**可視性タイムアウト**。処理中のメッセージを他のワーカーから隠す時間で、**短すぎると二重処理・長すぎると再処理が遅れる**。v1にメッセージ単位の状態が無い（`backlog` は数だけ）
+s3	AWS::S3::Bucket	AbacStatus	enum(Enabled,Disabled)		normal	📦	➖			属性ベースのアクセス制御（ABAC）の有効化。**タグで権限を決める**仕組みで、docs/07 のセキュリティ章（IAM=バッジ）と関係するがv1にIAMが無い
+s3	AWS::S3::Bucket	AccelerateConfiguration	AccelerateConfiguration		normal	📦	🔨	transferAcceleration		ネスト型（1項目: AccelerationStatus） / Transfer Acceleration（CloudFrontのエッジ経由で転送を速める）。**追加料金がかかり転送速度も変わる**ので実物では効く。v1に転送の距離モデルがS3側に無い
+s3	AWS::S3::Bucket	AccessControl	enum(AuthenticatedRead,AwsExecRead,BucketOwnerFullControl,BucketOwnerRead,LogDeliveryWrite,Private…)	writeOnly	normal	📦	➖	accessControl	--acl	定義済みACL（`Private` 等）。**現在は `PublicAccessBlockConfiguration`（✅）が主**で、ACLは無効化するのが既定の運用。`writeOnly`
+s3	AWS::S3::Bucket	AnalyticsConfigurations	array<AnalyticsConfiguration>		normal	📦	➖			ネスト型（4項目: Id, Prefix, StorageClassAnalysis, TagFilters） / ストレージクラス分析。**どのデータをIAへ移すべきか**を教えてくれるが、分析結果を使う側がv1に無い
+s3	AWS::S3::Bucket	Arn	Arn	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+s3	AWS::S3::Bucket	BucketEncryption	BucketEncryption		normal	📦	🔨	encryption / encryptionKey		ネスト型（1項目: ServerSideEncryptionConfiguration） / サーバ側暗号化（SSE-S3 / SSE-KMS / DSSE-KMS）。**SSE-KMSはKMS呼び出しの料金がかかる**（`BucketKeyEnabled` で減らせる）ので実物では料金に効く
+s3	AWS::S3::Bucket	BucketName	string	createOnly	normal	📦	➖	bucketName	--bucket	バケット名。ゲームのNodeIdが相当（docs/15の線引きで識別子は📦）
+s3	AWS::S3::Bucket	BucketNamePrefix	string	createOnly|writeOnly	normal	📦	➖			名前の接頭辞（残りはCFnが生成する）。`createOnly|writeOnly`
+s3	AWS::S3::Bucket	BucketNamespace	enum(global,account-regional)	createOnly|writeOnly	normal	📦	➖			名前空間（`global` / `account-regional`）。**docs/02 の誤解ポイントと直結**——「S3はグローバル」は誤解で、**世界共通なのは名前空間だけ**。バケット実体とデータは特定リージョンに属する（`scope: Regional`。07 §10.2-6）
+s3	AWS::S3::Bucket	CorsConfiguration	CorsConfiguration		normal	📦	➖	cors		ネスト型（1項目: CorsRules） / ブラウザからの直接アクセスを許す設定。v1にブラウザ・オリジンの概念が無い
+s3	AWS::S3::Bucket	DomainName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+s3	AWS::S3::Bucket	DualStackDomainName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+s3	AWS::S3::Bucket	IntelligentTieringConfigurations	array<IntelligentTieringConfiguration>		normal	📦	🔨	intelligentTieringConfigurations		ネスト型（5項目: Id, Prefix, Status, TagFilters, Tierings） / アクセス頻度に応じて自動で階層を移す。**実物では保存料に効く**（監視料も別途かかる）。`LifecycleConfiguration` と同じく保存量メーターが要る
+s3	AWS::S3::Bucket	InventoryConfigurations	array<InventoryConfiguration>		normal	📦	➖	inventories		ネスト型（7項目: Destination, Enabled, Id, IncludedObjectVersions, OptionalFields, Prefix, ScheduleFrequency） / インベントリレポート（オブジェクト一覧の定期出力）。v1にオブジェクトという単位が無い
+s3	AWS::S3::Bucket	LifecycleConfiguration	LifecycleConfiguration		normal	📦	🔨	lifecycleRules		ネスト型（2項目: Rules, TransitionDefaultMinimumObjectSize） / **ストレージクラスの移行と失効**（30日でIA、90日でGlacier、365日で削除…）。**実物では保存料が桁で変わる**ので料金に大きく効くが、**v1に保存量の課金が無い**（`get-requests` だけ）。ここを効かせるなら、まず保存量メーターを足す必要がある
+s3	AWS::S3::Bucket	LoggingConfiguration	LoggingConfiguration		normal	📦	➖	serverAccessLogsBucket		ネスト型（3項目: DestinationBucketName, LogFilePrefix, TargetObjectKeyFormat） / サーバアクセスログの出力先（別バケットの**参照**）。provenance §3 の方針でログ系の料金は載せていない
+s3	AWS::S3::Bucket	MetadataConfiguration	MetadataConfiguration		normal	📦	➖			ネスト型（4項目: AnnotationTableConfiguration, Destination, InventoryTableConfiguration, JournalTableConfiguration） / メタデータテーブルの設定（新機能）。同上
+s3	AWS::S3::Bucket	MetadataTableConfiguration	MetadataTableConfiguration		normal	📦	➖			ネスト型（1項目: S3TablesDestination） / 同上（旧形式）
+s3	AWS::S3::Bucket	MetricsConfigurations	array<MetricsConfiguration>		normal	📦	➖	metrics		ネスト型（4項目: AccessPointArn, Id, Prefix, TagFilters） / CloudWatchリクエストメトリクスの対象。**v1にメトリクスという概念が無い**（ASGの `MetricsCollection`・EC2の `Monitoring` と同じ扱い）
+s3	AWS::S3::Bucket	NotificationConfiguration	NotificationConfiguration		normal	📦	🔨			ネスト型（4項目: EventBridgeConfiguration, LambdaConfigurations, QueueConfigurations, TopicConfigurations） / **イベント通知の送り先**（SQS / Lambda / SNS / EventBridge）。**S3をイベント駆動の起点にする仕組み**（2026-07-31ユーザーメモ）で、docs/14「イベント駆動の接続」に登録済み——07 §11 が分けた「需要駆動＝辺 / 時刻駆動＝ジョブ」の**どちらでもない第3の種類**。**辺の器そのものが無い**ので📦（発火の単位・非同期であること・失敗とリトライが未決）。CloudFrontの `Origins` を✅にしたのは**既存の辺に対応するから**で、こちらは**まだ存在しない辺**。決まった時点で✅へ昇格する
+s3	AWS::S3::Bucket	ObjectLockConfiguration	ObjectLockConfiguration		normal	📦	➖	objectLockDefaultRetention		ネスト型（2項目: ObjectLockEnabled, Rule） / ロックの既定保持期間。**削除できない期間**を作るが、v1に削除の概念が無い
+s3	AWS::S3::Bucket	ObjectLockEnabled	boolean		normal	📦	➖	objectLockEnabled		オブジェクトロック（WORM）の有効化。`createOnly` 相当で後から変えられない
+s3	AWS::S3::Bucket	OwnershipControls	OwnershipControls		normal	📦	➖	objectOwnership		ネスト型（1項目: Rules） / オブジェクト所有権（ACLを無効化するか）。ACL運用の細部
+s3	AWS::S3::Bucket	PublicAccessBlockConfiguration	PublicAccessBlockConfiguration		normal	✅	🔨	blockPublicAccess		ネスト型（4項目: BlockPublicAcls, BlockPublicPolicy, IgnorePublicAcls, RestrictPublicBuckets） / **バケットを公開させない4つのスイッチ**（`BlockPublicAcls` 等）。**「意図せず public に晒されている」は §11 のセキュリティ可視化の中核**で、S3では**これが事故の代表例**。RDSの `PubliclyAccessible`・ALBの `Scheme` と同じ扱い。門（`gate_open`）はノード単位の2値なので、**4スイッチの粒度は未表現**
+s3	AWS::S3::Bucket	RegionalDomainName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+s3	AWS::S3::Bucket	ReplicationConfiguration	ReplicationConfiguration		normal	📦	🔨	replicationRules		ネスト型（2項目: Role, Rules） / **クロスリージョンレプリケーション**。**リージョン間転送料と複製先の保存料**がかかり、docs/07 §10 のリージョンモデルと直結する。v1に複製の概念が無い
+s3	AWS::S3::Bucket	Tags	array<Tag>		normal	✅	🔨		--tagging	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う
+s3	AWS::S3::Bucket	VersioningConfiguration	VersioningConfiguration		normal	📦	🔨	versioned		ネスト型（1項目: Status） / バージョニング。**旧バージョンも保存料がかかる**ので実物では料金に効く。v1にオブジェクトという単位が無い（rpsだけ）
+s3	AWS::S3::Bucket	WebsiteConfiguration	WebsiteConfiguration		normal	📦	➖	websiteIndexDocument		ネスト型（4項目: ErrorDocument, IndexDocument, RedirectAllRequestsTo, RoutingRules） / 静的ウェブサイトホスティング。**S3をWebサーバとして使う**形だが、v1のStorage Roleは「Cacheのオリジン」としてしか振る舞わない
+s3	AWS::S3::Bucket	WebsiteURL	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig	DistributionConfig	required	normal	📦	➖		--distribution-config	ネスト型（27項目: Aliases, AnycastIpListId, CNAMEs, CacheBehaviors, CacheTagConfig, Comment, ConnectionFunctionAssociation, ConnectionMode …他19件） / **設定の器そのもの**（子は展開済み）。この行自体に判断は無く、往復のために親として保持する（ASGの `LaunchTemplateData` と同じ扱い）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Aliases	array<string>		normal	📦	➖	domainNames		親=DistributionConfig（required） / 代替ドメイン名（CNAME）。v1に名前解決の概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.AnycastIpListId	string		normal	📦	➖			親=DistributionConfig（required） / Anycast静的IPリストの**参照**。固定IPで配信する機能で、v1にアドレスの概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.CNAMEs	array<string>		normal	📦	➖			親=DistributionConfig（required） / `Aliases` の旧名。同じもの
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.CacheBehaviors	array<CacheBehavior>		normal	📦	🔨	additionalBehaviors		ネスト型（21項目: AllowedMethods, CachePolicyId, CachedMethods, Compress, DefaultTTL, FieldLevelEncryptionId, ForwardedValues, FunctionAssociations …他13件） / 親=DistributionConfig（required） / **パス別のキャッシュ設定**（`/api/*` は短いTTL、`/static/*` は長いTTL 等）。**実物では最も効く使い方の一つ**だが、**v1にパス・URLの概念が無い**（1ノード＝1つの振る舞い）。パスを持つなら辺の定義（docs/07 §11）と一緒に決める
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.CacheTagConfig	CacheTagConfig		normal	📦	➖			ネスト型（1項目: HeaderName） / 親=DistributionConfig（required） / キャッシュタグ（タグ単位の無効化に使う）。**無効化（invalidation）の概念がv1に無い**
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Comment	string		normal	📦	➖	comment		親=DistributionConfig（required） / 説明文。表示のみ
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.ConnectionFunctionAssociation	ConnectionFunctionAssociation		normal	📦	➖			ネスト型（1項目: Id） / 親=DistributionConfig（required） / 接続時に走らせる関数の**参照**。エッジ関数はv1に無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.ConnectionMode	ConnectionMode		normal	📦	➖			親=DistributionConfig（required） / 接続モード（直接 / テナント）。マルチテナント配信の話でv1の粒度に無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.ContinuousDeploymentPolicyId	string		normal	📦	➖			親=DistributionConfig（required） / 継続的デプロイポリシーの**参照**。同上
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.CustomErrorResponses	array<CustomErrorResponse>		normal	📦	🔨	errorResponses		ネスト型（4項目: ErrorCachingMinTTL, ErrorCode, ResponseCode, ResponsePagePath） / 親=DistributionConfig（required） / エラー時の応答とその**キャッシュ時間**（`ErrorCachingMinTTL`）。**実物ではオリジンの負荷に効く**（エラーをキャッシュすれば繰り返し叩かない）が未実装
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.CustomOrigin	LegacyCustomOrigin	deprecated	normal	📦	➖			ネスト型（5項目: DNSName, HTTPPort, HTTPSPort, OriginProtocolPolicy, OriginSSLProtocols） / 親=DistributionConfig（required） / **非推奨**（旧形式のカスタムオリジン。後継は `Origins`）。非推奨でも設定はできるので、古いテンプレートに書かれていれば往復させる（docs/17 §4）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.DefaultCacheBehavior	DefaultCacheBehavior	required	normal	✅	🔨	defaultBehavior		ネスト型（20項目: AllowedMethods, CachePolicyId, CachedMethods, Compress, DefaultTTL, FieldLevelEncryptionId, ForwardedValues, FunctionAssociations …他12件） / 親=DistributionConfig（required） / 既定の振る舞い。**キャッシュポリシーの参照（`CachePolicyId`）と旧形式のTTL**を持ち、`Compress`・`AllowedMethods`・`ViewerProtocolPolicy` も入る。**部分対応**——ゲームが対応しているのは実質 `hit_ratio` 相当だけで、メソッド制限・圧縮・HTTPS強制は未表現。**この行は20項目の親のまま**にしてある（`CachePolicyConfig` と違って展開していない）——**子の保持・UI・検証はS3以降**。ここを展開するなら `CachePolicyId` 経由の参照解決とセットで決める必要がある（旧形式のTTLと新形式のポリシー参照が両方在るため）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.DefaultRootObject	string		normal	📦	➖	defaultRootObject		親=DistributionConfig（required） / ルートアクセス時に返すオブジェクト。パスの概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Enabled	boolean	required	normal	📦	🔨	enabled		親=DistributionConfig（required） / 配信の有効/無効。**無効にすると配信可否が変わる**（実物の挙動に効く）が、**ゲームに停止状態が無い**（建物は在るか無いか）ので未実装
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.HttpVersion	string		normal	📦	➖	httpVersion		親=DistributionConfig（required） / HTTP/2・HTTP/3の有効化。**プロトコルの概念がv1に無い**（ポート3層分離＝docs/14 §2 が決まったら再評価）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.IPV6Enabled	boolean		normal	📦	➖	enableIpv6		親=DistributionConfig（required） / IPv6。v1にアドレスの概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Logging	Logging		normal	📦	➖	logBucket / logFilePrefix		ネスト型（3項目: Bucket, IncludeCookies, Prefix） / 親=DistributionConfig（required） / アクセスログの出力先（S3の**参照**）。**S3の保管料はかかる**が、provenance §3 の方針でログ系の料金は載せていない
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.OriginGroups	OriginGroups		normal	📦	🔨			ネスト型（2項目: Items, Quantity） / 親=DistributionConfig（required） / オリジンのフェイルオーバー。**実物では可用性に効く**が、v1に障害・切替の概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Origins	array<Origin>		normal	✅	🔨			ネスト型（12項目: ConnectionAttempts, ConnectionTimeout, CustomOriginConfig, DomainName, Id, OriginAccessControlId, OriginCustomHeaders, OriginPath …他4件） / 親=DistributionConfig（required） / **オリジン＝ゲームの辺そのもの**（CloudFront→S3）。ALBの `TargetGroup.Targets` と同じ構図。**部分対応**——`Origin` は `DomainName`/`OriginPath`/`CustomOriginConfig`/`OriginShield` 等を持つが、ゲームの辺が対応しているのは**接続先そのもの**だけ。**`OriginShield` は実物ではオリジン負荷を下げる**（未表現）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.PriceClass	string		normal	📦	🔨	priceClass		親=DistributionConfig（required） / 配信するエッジロケーションの範囲（All / 200 / 100）。**実物では単価が変わる**が、CloudFrontは `scope: Global` で**料金係数の適用外**にしてある（07 §10.2-6）ので噛み合わない。エッジの範囲を表すなら、リージョンモデルの側を先に決める必要がある
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Restrictions	Restrictions		normal	📦	🔨	geoRestriction		ネスト型（1項目: GeoRestriction） / 親=DistributionConfig（required） / **地理制限**（国単位の許可/拒否）。**許可・拒否された地域からのリクエストは結果が変わる**ので実物の挙動に効く（2026-07-31レビュー指摘で ➖ から 🔨 へ）。リージョン・距離のモデル（07 §10）と**同じ「地理」を扱う**が、v1は需要の発生元1つと配置先しか持たないので未実装
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.S3Origin	LegacyS3Origin	deprecated	normal	📦	➖			ネスト型（2項目: DNSName, OriginAccessIdentity） / 親=DistributionConfig（required） / **非推奨**（旧形式のS3オリジン。後継は `Origins`）。同上
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.Staging	boolean		normal	📦	➖			親=DistributionConfig（required） / ステージング配信かどうか。**段階デプロイ**の仕組みで、v1にデプロイの概念が無い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.TenantConfig	object		normal	📦	➖			親=DistributionConfig（required） / マルチテナント配信の設定。同上
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.ViewerCertificate	ViewerCertificate		normal	📦	➖	certificate		ネスト型（5項目: AcmCertificateArn, CloudFrontDefaultCertificate, IamCertificateId, MinimumProtocolVersion, SslSupportMethod） / 親=DistributionConfig（required） / TLS証明書の**参照**（ACMのARN）とTLSポリシー。**参照であって秘密の本文ではない**（docs/15の線引き）
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.ViewerMtlsConfig	ViewerMtlsConfig		normal	📦	➖			ネスト型（2項目: Mode, TrustStoreConfig） / 親=DistributionConfig（required） / クライアント証明書による相互TLS。**信頼ストアの参照**を持つ。ALBの `MutualAuthentication` と同じ扱い
+cloudfront	AWS::CloudFront::Distribution	DistributionConfig.WebACLId	string		normal	📦	➖	webAclId		親=DistributionConfig（required） / WAFの**参照**。docs/07 のセキュリティ章と関係するが、v1にWAFが無い
+cloudfront	AWS::CloudFront::Distribution	DomainName	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+cloudfront	AWS::CloudFront::Distribution	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+cloudfront	AWS::CloudFront::Distribution	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig	CachePolicyConfig	required	normal	📦	➖		--cache-policy-config	ネスト型（6項目: Comment, DefaultTTL, MaxTTL, MinTTL, Name, ParametersInCacheKeyAndForwardedToOrigin） / **設定の器そのもの**（子は展開済み）。この行自体に判断は無く、往復のために親として保持する（`Distribution.DistributionConfig` と同じ扱い）
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.Comment	string		normal	📦	➖	comment		親=CachePolicyConfig（required） / 説明文。表示のみ
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.DefaultTTL	number	required	normal	✅	🔨	defaultTtl		親=CachePolicyConfig（required） / **既定の保持時間（秒）**。オリジンが `Cache-Control` を返さないときに使われる。**これを伸ばすとhit率が上がり、オリジンの負荷とコストが下がる**——CloudFrontで一番見せたい因果
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.MaxTTL	number	required	normal	✅	🔨	maxTtl		親=CachePolicyConfig（required） / **最大保持時間（秒）**。オリジンの `Cache-Control` が長くてもここで頭打ちになる
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.MinTTL	number	required	normal	✅	🔨	minTtl		親=CachePolicyConfig（required） / **キャッシュの最小保持時間（秒）**。`MinTTL ≤ DefaultTTL ≤ MaxTTL` の順序制約があり、型側（`resource::TtlPolicy`）で検証する。hit率を決める原因の一つ
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.Name	string	required	normal	📦	➖	cachePolicyName		親=CachePolicyConfig（required） / ポリシー名＝**参照される識別子**。`DefaultCacheBehavior.CachePolicyId` から引かれる
+cloudfront	AWS::CloudFront::CachePolicy	CachePolicyConfig.ParametersInCacheKeyAndForwardedToOrigin	ParametersInCacheKeyAndForwardedToOrigin	required	normal	✅	🔨			ネスト型（5項目: CookiesConfig, EnableAcceptEncodingBrotli, EnableAcceptEncodingGzip, HeadersConfig, QueryStringsConfig） / 親=CachePolicyConfig（required） / **キャッシュキーの定義**（どのクエリ文字列・ヘッダ・Cookieを鍵に含めるか）。**キーを細かくするほどhit率は下がる**ので、TTLと並ぶ原因側。圧縮の有無（`EnableAcceptEncodingGzip`/`Brotli`）もここに入る
+cloudfront	AWS::CloudFront::CachePolicy	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+cloudfront	AWS::CloudFront::CachePolicy	LastModifiedTime	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	AdditionalStorageVolumes	array<AdditionalStorageVolume>		normal	📦	➖			ネスト型（6項目: AllocatedStorage, Iops, MaxAllocatedStorage, StorageThroughput, StorageType, VolumeName） / 追加ストレージボリューム。v1のストレージは単一
+rds	AWS::RDS::DBInstance	AllocatedStorage	string		normal	✅	🔨	allocatedStorage	--allocated-storage	確保するストレージ量(GiB)。**gp3ではサイズでIOPS既定値が変わる**。ストレージ課金の量（v1除外中→bで判断）
+rds	AWS::RDS::DBInstance	AllowMajorVersionUpgrade	boolean	writeOnly	normal	📦	➖	allowMajorVersionUpgrade	--allow-major-version-upgrade	メジャー更新の許可。更新操作の設定
+rds	AWS::RDS::DBInstance	ApplyImmediately	boolean	writeOnly	normal	📦	➖	applyImmediately	--apply-immediately	変更の即時反映。CFnの更新挙動の設定でゲームの盤面には現れない
+rds	AWS::RDS::DBInstance	AssociatedRoles	array<DBInstanceRole>		normal	📦	➖		--associated-roles	ネスト型（2項目: FeatureName, RoleArn） / S3連携等のIAMロール。§11のIAM章
+rds	AWS::RDS::DBInstance	AutoMinorVersionUpgrade	boolean		normal	📦	➖	autoMinorVersionUpgrade	--auto-minor-version-upgrade	マイナー自動更新。運用の設定で盤面の判断にならない
+rds	AWS::RDS::DBInstance	AutomaticBackupReplicationKmsKeyId	string	writeOnly	normal	📦	➖		--automatic-backup-replication-kms-key-id	別リージョン複製用の鍵ID。**識別子なので📦**（2026-07-30レビューで➖から変更。UIではマスクし、値の解決も外部送信もしない）
+rds	AWS::RDS::DBInstance	AutomaticBackupReplicationRegion	string		normal	📦	➖		--automatic-backup-replication-region	バックアップの別リージョン複製。**リージョン機構（07 §10）と繋がる**のでbで再評価
+rds	AWS::RDS::DBInstance	AutomaticBackupReplicationRetentionPeriod	integer		normal	📦	➖		--automatic-backup-replication-retention-period	同上
+rds	AWS::RDS::DBInstance	AutomaticRestartTime	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	AvailabilityZone	string		normal	📦	➖	availabilityZone	--availability-zone	AZ指定。**v1の地理階層はリージョンまで**（AZ=島の下位は§11）
+rds	AWS::RDS::DBInstance	BackupRetentionPeriod	integer		normal	✅	🔨	backupRetention	--backup-retention-period	保持日数。**ストレージ課金に効く**（v1除外中）。0で無効化＝リードレプリカが作れなくなる罠が図鑑向き
+rds	AWS::RDS::DBInstance	BackupTarget	string	createOnly	normal	📦	➖		--backup-target	バックアップ先（Outposts等）。v1にOutpostsの表現が無い
+rds	AWS::RDS::DBInstance	CACertificateIdentifier	string		normal	📦	➖	caCertificate	--ca-certificate-identifier	CA証明書の識別子。ローテーション運用の題材だがv1に表現が無い
+rds	AWS::RDS::DBInstance	CertificateDetails	CertificateDetails	readOnly	normal	📥	➖			ネスト型（2項目: CAIdentifier, ValidTill） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	CertificateRotationRestart	boolean	writeOnly	normal	📦	➖		--certificate-rotation-restart	証明書更新時の再起動。CDKに対応propsが無い（caCertificate側で扱う）
+rds	AWS::RDS::DBInstance	CharacterSetName	string	createOnly	normal	📦	➖	characterSetName	--character-set-name	文字セット。エンジン内部設定
+rds	AWS::RDS::DBInstance	CopyTagsToSnapshot	boolean		normal	📦	➖	copyTagsToSnapshot	--copy-tags-to-snapshot	タグのスナップショットへの複製。タグ運用の細部
+rds	AWS::RDS::DBInstance	CustomIAMInstanceProfile	string	createOnly	normal	✅	➖		--custom-iam-instance-profile	RDS Custom用。v1の範囲外なので**印は出さない**（docs/55 §6.1 の `Optional`）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+rds	AWS::RDS::DBInstance	DBClusterIdentifier	string	createOnly	normal	📦	➖		--db-cluster-identifier	Auroraクラスタへの所属。**Auroraはサービス追加候補**（docs/14 §4）
+rds	AWS::RDS::DBInstance	DBClusterSnapshotIdentifier	string		normal	📦	➖			同上（クラスタのスナップショット）
+rds	AWS::RDS::DBInstance	DBInstanceArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	DBInstanceClass	string		normal	✅	🔨	instanceType	--db-instance-class	インスタンスクラス。**現状はvariant（db.t3.small）がこれ相当**。ファミリー別の4軸プロファイルはbで効かせる
+rds	AWS::RDS::DBInstance	DBInstanceIdentifier	string	createOnly	normal	📦	➖	instanceIdentifier	--db-instance-identifier	インスタンス名。ゲームのNodeIdが相当
+rds	AWS::RDS::DBInstance	DBInstanceStatus	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	DBName	string	createOnly	normal	📦	➖	databaseName	--db-name	作成するDB名。識別子であって性能・料金に効かない
+rds	AWS::RDS::DBInstance	DBParameterGroupName	string		normal	📦	➖	parameterGroup	--db-parameter-group-name	エンジン内部設定の束。**中身（`DBParameterGroup` 型）は対象外**だが、参照は保持する
+rds	AWS::RDS::DBInstance	DBSecurityGroups	array<string>		normal	📦	➖		--db-security-groups	EC2-Classic時代のSG。VPCSecurityGroupsが後継
+rds	AWS::RDS::DBInstance	DBSnapshotIdentifier	string	writeOnly	normal	📦	➖	snapshotIdentifier		スナップショットからの復元。CLIは別コマンド（restore-db-instance-from-db-snapshot）
+rds	AWS::RDS::DBInstance	DBSubnetGroupName	string	createOnly	normal	📦	➖	subnetGroup	--db-subnet-group-name	配置サブネット群。VPC=島（§11）。※`DBSubnetGroup` リソース型自体は対象外
+rds	AWS::RDS::DBInstance	DBSystemId	string	createOnly	normal	📦	➖		--db-system-id	Oracle CDB用。v1の範囲外
+rds	AWS::RDS::DBInstance	DatabaseInsightsMode	string		normal	📦	➖	databaseInsightsMode	--database-insights-mode	Database Insightsのモード。ADVANCEDは課金増。監視系としてまとめて扱う
+rds	AWS::RDS::DBInstance	DbiResourceId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	DedicatedLogVolume	boolean		normal	📦	🔨	dedicatedLogVolume	--dedicated-log-volume	ログ専用ボリューム。IO軸に効きうるのでbで再評価する
+rds	AWS::RDS::DBInstance	DeleteAutomatedBackups	boolean	writeOnly	normal	📦	➖	deleteAutomatedBackups	--delete-automated-backups	削除時にバックアップを消すか。削除操作の設定
+rds	AWS::RDS::DBInstance	DeletionProtection	boolean		normal	✅	🔨	deletionProtection	--deletion-protection	誤削除の防止。**盤面では『撤去できない建物』として効かせる**（シムの数値ではなく操作の可否に効く）
+rds	AWS::RDS::DBInstance	Domain	string		normal	📦	➖	domain	--domain	Active Directory参加。認証基盤はv1の範囲外
+rds	AWS::RDS::DBInstance	DomainAuthSecretArn	string		normal	📦	➖	domainAuthSecret	--domain-auth-secret-arn	AD認証のシークレット**ARN**。秘密の在り処を指す識別子であって本文ではないので📦（2026-07-30レビューで➖から変更）
+rds	AWS::RDS::DBInstance	DomainDnsIps	array<string>		normal	📦	➖	domainDnsIps	--domain-dns-ips	同上（AD参加）
+rds	AWS::RDS::DBInstance	DomainFqdn	string		normal	📦	➖	domainFqdn	--domain-fqdn	同上（AD参加）
+rds	AWS::RDS::DBInstance	DomainIAMRoleName	string		normal	📦	➖	domainRole	--domain-iam-role-name	同上（AD参加）
+rds	AWS::RDS::DBInstance	DomainOu	string		normal	📦	➖	domainOu	--domain-ou	同上（AD参加）
+rds	AWS::RDS::DBInstance	EnableCloudwatchLogsExports	array<string>		normal	📦	➖	cloudwatchLogsExports	--enable-cloudwatch-logs-exports	ログ出力先。**ログ保持のコスト**に効くのでbの候補
+rds	AWS::RDS::DBInstance	EnableIAMDatabaseAuthentication	boolean		normal	📦	➖	iamAuthentication	--enable-iam-database-authentication	IAMでのDB認証。§11のIAM章とセット
+rds	AWS::RDS::DBInstance	EnablePerformanceInsights	boolean		normal	📦	➖	enablePerformanceInsights	--enable-performance-insights	Performance Insights。**有効化で課金が増える**のでbで料金構造に効かせる候補
+rds	AWS::RDS::DBInstance	Endpoint	Endpoint	readOnly	normal	📥	➖			ネスト型（3項目: Address, HostedZoneId, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	Engine	string		normal	📦	➖	engine	--engine	エンジン種別。**v1はPostgreSQL固定で選ばせない**（catalog-provenance §3）。選択機構はサービス追加候補（Aurora・DynamoDB等）と併せて判断するので、いまは保持のみ
+rds	AWS::RDS::DBInstance	EngineLifecycleSupport	string		normal	📦	➖	engineLifecycleSupport	--engine-lifecycle-support	延長サポート。**課金に効く**のでbの候補
+rds	AWS::RDS::DBInstance	EngineVersion	string		normal	✅	🔨	engineVersion	--engine-version	エンジンのバージョン。性能差の表現に使える（実値は要調査）。図鑑ではアップグレード運用の題材
+rds	AWS::RDS::DBInstance	InstanceCreateTime	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	Iops	integer		normal	✅	🔨	iops	--iops	プロビジョンドIOPS。**IO軸の容量そのもの**。gp3では3000超で追加課金
+rds	AWS::RDS::DBInstance	IsStorageConfigUpgradeAvailable	boolean	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	KmsKeyId	string	createOnly	normal	📦	➖	storageEncryptionKey	--kms-key-id	暗号化キーのID/ARN。**鍵の識別子であって鍵そのものではない**ので保持する
+rds	AWS::RDS::DBInstance	LatestRestorableTime	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	LicenseModel	string		normal	📦	➖	licenseModel	--license-model	ライセンス形態。PostgreSQL固定のv1では選択肢が無い
+rds	AWS::RDS::DBInstance	ListenerEndpoint	Endpoint	readOnly	normal	📥	➖			ネスト型（3項目: Address, HostedZoneId, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	ManageMasterUserPassword	boolean		normal	📦	➖	manageMasterUserPassword	--manage-master-user-password	Secrets Manager管理に切り替えるフラグ。**フラグ自体は秘密ではない**。図鑑では「パスワードを持たない設計」の題材
+rds	AWS::RDS::DBInstance	MasterUserAuthenticationType	string	writeOnly	normal	📦	➖		--master-user-authentication-type	マスターユーザーの認証方式。方式名は秘密ではない
+rds	AWS::RDS::DBInstance	MasterUserPassword	string	writeOnly	secret	➖	➖	credentials	--master-user-password	**パスワードの本文そのもの**。セーブファイルに書かない（庭園モードと同じ安全原則。docs/02 §1.3）。CFn/CDKへ書き出すときは Secrets Manager 参照にする
+rds	AWS::RDS::DBInstance	MasterUserSecret	MasterUserSecret		normal	📦	➖	credentials		ネスト型（2項目: KmsKeyId, SecretArn） / Secrets Managerの**参照**（SecretArn/KmsKeyId）。**本文は含まない**ので📦（2026-07-30レビューで➖から変更）。実際の値は解決しない
+rds	AWS::RDS::DBInstance	MasterUsername	string	createOnly	normal	📦	➖	credentials	--master-username	**ユーザー名は秘密ではない**ので保持する（パスワード本文だけ➖）
+rds	AWS::RDS::DBInstance	MaxAllocatedStorage	integer		normal	✅	🔨	maxAllocatedStorage	--max-allocated-storage	ストレージ自動拡張の上限。**容量のオートスケール**＝elasticのストレージ版
+rds	AWS::RDS::DBInstance	MonitoringInterval	integer		normal	📦	➖	monitoringInterval	--monitoring-interval	拡張モニタリングの間隔。⚠️ **2026-09-08 に据え置きと決めた**（docs/68 §2 ③④）——**CloudWatch は入れるが料金を入れない**ので、**昇格しても選ぶ理由が画面に出ない**。**メトリクスの粒度による警報遅延と、その料金をモデル化する段で再評価する**
+rds	AWS::RDS::DBInstance	MonitoringRoleArn	string		normal	✅	➖	monitoringRole	--monitoring-role-arn	モニタリング用ロールのARN。⚠️ **拡張モニタリングを使うときだけ要る**ので、**印は出さない**（docs/55 §6.1 の `Optional`）。⚠️ **2026-08-18 に 📦 から ✅ へ上げた**（docs/55 §8.2 段2）——⚠️ **📦 は編集できない**ので、**取り込んだ Role を手で指せなかった**。⚠️ **「シムに効かない」と「設定できない」は別**である（docs/54 §11 の `createOnly` と同じ判断）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**。⚠️ **🔨 にしない**（2026-08-18 レビュー指摘）——**🔨 は「実物では効くが、このシムがまだ見ていない」**であり、**権限を予測に入れる気は無い以上、将来の実装漏れとして登録するのは嘘**である。
+rds	AWS::RDS::DBInstance	MultiAZ	boolean		normal	✅	🔨	multiAz	--multi-az	可用性が上がり**料金は約2倍**。図鑑の定番題材。bで料金構造とAZ障害の表現に効かせる
+rds	AWS::RDS::DBInstance	NcharCharacterSetName	string	createOnly	normal	📦	➖		--nchar-character-set-name	NCHAR用文字セット（Oracle）。CDKに対応propsが無い
+rds	AWS::RDS::DBInstance	NetworkType	string		normal	📦	➖	networkType	--network-type	IPv4/デュアルスタック。v1にIP体系の表現が無い
+rds	AWS::RDS::DBInstance	OptionGroupName	string		normal	📦	➖	optionGroup	--option-group-name	同上（オプション群への参照）
+rds	AWS::RDS::DBInstance	PercentProgress	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	PerformanceInsightsKMSKeyId	string		normal	📦	➖	performanceInsightEncryptionKey	--performance-insights-kms-key-id	PIの暗号化キーのID。**鍵の識別子であって鍵ではない**ので保持する
+rds	AWS::RDS::DBInstance	PerformanceInsightsRetentionPeriod	integer		normal	📦	➖	performanceInsightRetention	--performance-insights-retention-period	PIの保持期間。7日超で課金。同上
+rds	AWS::RDS::DBInstance	Port	string		normal	📦	➖	port	--port	接続ポート。v1の辺はポートを持たない（ALBのListenerが持つ概念）
+rds	AWS::RDS::DBInstance	PreferredBackupWindow	string		normal	📦	➖	preferredBackupWindow	--preferred-backup-window	バックアップ時間帯。**ジョブ（07 §11.2-2）と役割が重なる**ので、bで自動ジョブ化するか判断する
+rds	AWS::RDS::DBInstance	PreferredMaintenanceWindow	string		normal	📦	➖	preferredMaintenanceWindow	--preferred-maintenance-window	メンテナンス時間帯。同上
+rds	AWS::RDS::DBInstance	ProcessorFeatures	array<ProcessorFeature>		normal	📦	🔨		--processor-features	ネスト型（2項目: Name, Value） / コア数・スレッド数の明示（一部エンジン）。**CPU軸に効きうる**のでbで再評価
+rds	AWS::RDS::DBInstance	PromotionTier	integer		normal	📦	➖		--promotion-tier	フェイルオーバー優先度（Aurora/レプリカ向け）。v1にレプリカ昇格の表現が無い
+rds	AWS::RDS::DBInstance	PubliclyAccessible	boolean		normal	✅	🔨	publiclyAccessible	--publicly-accessible	**§11「意図せずpublicに晒されているDB」の中核**。パブリック/プライベート可視化と直結
+rds	AWS::RDS::DBInstance	ReadReplicaDBClusterIdentifiers	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	ReadReplicaDBInstanceIdentifiers	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	ReplicaMode	string		normal	📦	➖		--replica-mode	レプリカのモード（Oracle）。v1にリードレプリカが無い
+rds	AWS::RDS::DBInstance	RestoreTime	string	writeOnly	normal	📦	➖	restoreTime		ポイントインタイム復元の時刻。CLIは別コマンド（restore-db-instance-to-point-in-time）
+rds	AWS::RDS::DBInstance	ResumeFullAutomationModeTime	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	SecondaryAvailabilityZone	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	SourceDBClusterIdentifier	string		normal	📦	➖			同上（クラスタから作る場合）
+rds	AWS::RDS::DBInstance	SourceDBInstanceAutomatedBackupsArn	string	writeOnly	normal	📦	➖			復元元の自動バックアップARN。復元操作
+rds	AWS::RDS::DBInstance	SourceDBInstanceIdentifier	string	writeOnly	normal	📦	➖	sourceDatabaseInstance		リードレプリカの元。CLIは別コマンド（create-db-instance-read-replica）
+rds	AWS::RDS::DBInstance	SourceDbiResourceId	string	writeOnly	normal	📦	➖			復元元のリソースID。復元操作
+rds	AWS::RDS::DBInstance	SourceRegion	string	createOnly|writeOnly	normal	📦	➖		--source-region	クロスリージョンレプリカの元リージョン
+rds	AWS::RDS::DBInstance	StatusInfos	array<DBInstanceStatusInfo>	readOnly	normal	📥	➖			ネスト型（4項目: Message, Normal, Status, StatusType） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBInstance	StorageEncrypted	boolean	createOnly	normal	📦	➖	storageEncrypted	--storage-encrypted	保存時暗号化。**設計時に必ず決める項目**だがv1のシムには効かない（図鑑・IaC往復で意味を持つ）
+rds	AWS::RDS::DBInstance	StorageThroughput	integer		normal	✅	🔨	storageThroughput	--storage-throughput	gp3のみ。IO軸のスループット側。IOPSと別枠で効く
+rds	AWS::RDS::DBInstance	StorageType	string		normal	✅	🔨	storageType	--storage-type	gp2/gp3/io1/io2。gp3はIOPS/スループットが料金に含まれる（★-2で確認）。IO軸の容量に効かせる
+rds	AWS::RDS::DBInstance	Tags	array<Tag>		normal	✅	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ→請求内訳をタグ別に切れる**（docs/15）。CDKはL2に専用propsが無く Tags.of(...) を使う
+rds	AWS::RDS::DBInstance	TdeCredentialArn	string	deprecated	normal	📦	➖			**非推奨**（TDE資格情報。Oracle/SQL Server向け）。**ARNは参照であって秘密の本文ではない**ので保持する（docs/15の線引き）
+rds	AWS::RDS::DBInstance	TdeCredentialPassword	string	writeOnly|deprecated	secret	➖	➖			**秘密の本文**（パスワード）。非推奨かどうかとは無関係に、`MasterUserPassword` と同じ理由で持たない。セーブに書かない（02 §1.3・docs/17 §6）。**非推奨だから➖なのではない**——理由を取り違えないこと
+rds	AWS::RDS::DBInstance	Timezone	string	createOnly	normal	📦	➖	timezone	--timezone	タイムゾーン（SQL Server）。エンジン内部設定
+rds	AWS::RDS::DBInstance	UseDefaultProcessorFeatures	boolean	writeOnly	normal	📦	➖		--use-default-processor-features	同上
+rds	AWS::RDS::DBInstance	UseLatestRestorableTime	boolean	writeOnly	normal	📦	➖	useLatestRestorableTime		同上
+rds	AWS::RDS::DBInstance	VPCSecurityGroups	array<string>		normal	✅	🔨	securityGroups	--vpc-security-group-ids	**近似**: 現行の門（docs/07）はSGの概念を開閉2値で表すだけで、**グループIDも関連付けも保持していない**ので厳密には未実装。『SGを表現している』という意味で✅、値を持つのはbから（2026-07-30レビュー指摘）
+rds	AWS::RDS::DBSubnetGroup	DBSubnetGroupArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+rds	AWS::RDS::DBSubnetGroup	DBSubnetGroupDescription	string	required	normal	📦	➖	description	--db-subnet-group-description	**必須**（スキーマ実測）。⚠️ **ゲーム内で作るときは自動で入れる**（docs/52 §6）
+rds	AWS::RDS::DBSubnetGroup	DBSubnetGroupName	string	createOnly	normal	📦	➖	name	--db-subnet-group-name	**この Group の名前**。`DBInstance.DBSubnetGroupName` が参照する
+rds	AWS::RDS::DBSubnetGroup	SubnetIds	array<string>	required	normal	✅	🔨	vpc.subnetIds	--subnet-ids	**RDS の所属を決める**（docs/52）。⚠️ **異なる AZ の2つ以上が実物の条件**だが、**このゲームは AZ を扱わない**ので条件は課さない
+rds	AWS::RDS::DBSubnetGroup	Tags	array<Tag>		normal	📦	➖		--tags	ネスト型（2項目: Key, Value） / ネスト型（2項目: Key, Value）。⚠️ **Group 自体に課金は無い**ので請求内訳に効かない
+dynamodb	AWS::DynamoDB::Table	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+dynamodb	AWS::DynamoDB::Table	AttributeDefinitions	array<AttributeDefinition>		normal	📦	➖	attribute	--attribute-definitions	ネスト型（2項目: AttributeName, AttributeType） / **キーに使う属性の型宣言**。`KeySchema` と対で必要。**シムに写す先が無い**
+dynamodb	AWS::DynamoDB::Table	BillingMode	string		normal	✅	✅	billingMode	--billing-mode	⚠️ **variant の出どころ**（docs/51 §4.1）。`PAY_PER_REQUEST` → `on-demand` ／ `PROVISIONED` → `provisioned`。**課金の仕方と詰まり方の両方がここで変わる**——**従量は事実上詰まらず高い／確保は安いが超えると弾かれる**。⚠️ **`capacity_rps` は公開されていない**ので、ゲーム側のモデリング判断である（docs/16 §2）
+dynamodb	AWS::DynamoDB::Table	ContributorInsightsSpecification	ContributorInsightsSpecification		normal	📦	➖	contributorInsightsSpecification	--contributor-insights-specification	ネスト型（2項目: Enabled, Mode） / **アクセスの偏りを可視化する診断**。⚠️ **別料金**だが、**シムに計測点が無い**。⚠️ **2026-09-08 に対象外と決めた**（docs/68 §1.5.5）——**`AWS::CloudWatch::InsightRule` は v1 では扱わない管理用リソース**に分類した
+dynamodb	AWS::DynamoDB::Table	DeletionProtectionEnabled	boolean		normal	📦	➖	deletionProtection	--deletion-protection-enabled	**誤削除の防止**。**運用の設定で、性能にも料金にも効かない**
+dynamodb	AWS::DynamoDB::Table	GlobalSecondaryIndexes	array<GlobalSecondaryIndex>		normal	📦	🔨	globalSecondaryIndexes	--global-secondary-indexes	ネスト型（7項目: ContributorInsightsSpecification, IndexName, KeySchema, OnDemandThroughput, Projection, ProvisionedThroughput, WarmThroughput） / ⚠️ **GSI は独自の容量を持ち、実物では課金も増える**。⚠️ **1つのノードに複数の容量を持たせる形がシムに無い**ので、**いまは持つだけ**（docs/51 §6 で「やらないこと」に入れてある）
+dynamodb	AWS::DynamoDB::Table	ImportSourceSpecification	ImportSourceSpecification	createOnly|writeOnly	normal	📦	➖	importSource	--s3-bucket-source	ネスト型（4項目: InputCompressionType, InputFormat, InputFormatOptions, S3BucketSource） / **S3 からの初期取り込み**。⚠️ **createOnly かつ writeOnly**——**作成時だけの指示**で、**定常の性能にも料金にも効かない**
+dynamodb	AWS::DynamoDB::Table	KeySchema	array<KeySchema>	required	normal	📦	➖	partitionKey/sortKey	--key-schema	ネスト型（2項目: AttributeName, KeyType） / ⚠️ **必須**（スキーマ実測）。⚠️ **実物では最重要の設計判断**（偏るとホットパーティションで詰まる）だが、⚠️ **このゲームの負荷モデルはノード単位**で、**キーの偏りを表せない**。⚠️ **表せないものを ✅ にしない**——**📦 で往復だけ守る**
+dynamodb	AWS::DynamoDB::Table	KinesisStreamSpecification	KinesisStreamSpecification		normal	📦	🔨	kinesisStreamSpecification	--kinesis-streaming-destination	ネスト型（2項目: ApproximateCreationDateTimePrecision, StreamArn） / **Kinesis への変更配信**。⚠️ **Kinesis がカタログに無い**ので繋ぐ先が無い
+dynamodb	AWS::DynamoDB::Table	LocalSecondaryIndexes	array<LocalSecondaryIndex>		normal	📦	➖	localSecondaryIndexes	--local-secondary-indexes	ネスト型（3項目: IndexName, KeySchema, Projection） / **LSI はテーブルの容量を共有する**（GSI と違い独自の容量を持たない）。⚠️ **createOnly**。**シムに写す先が無い**
+dynamodb	AWS::DynamoDB::Table	OnDemandThroughput	OnDemandThroughput		normal	✅	🔨	maxReadRequestUnits/maxWriteRequestUnits	--on-demand-throughput	ネスト型（2項目: MaxReadRequestUnits, MaxWriteRequestUnits） / ⚠️ **従量の上限**（付けなければ無制限）。**「事実上詰まらない」という前提の唯一の例外**なので、**盤面の設計判断としては意味を持つ**。⚠️ **まだ効かない**——**シムは variant の `capacity_rps` しか見ない**
+dynamodb	AWS::DynamoDB::Table	PointInTimeRecoverySpecification	PointInTimeRecoverySpecification		normal	📦	➖	pointInTimeRecovery	--point-in-time-recovery-specification	ネスト型（2項目: PointInTimeRecoveryEnabled, RecoveryPeriodInDays） / **継続的バックアップ**。⚠️ **保管に課金される**が、**シムはデータ量を持たない**ので写せない（S3 の保管と同じ構図）
+dynamodb	AWS::DynamoDB::Table	ProvisionedThroughput	ProvisionedThroughput		normal	✅	🔨	readCapacity/writeCapacity	--provisioned-throughput	ネスト型（2項目: ReadCapacityUnits, WriteCapacityUnits） / **確保した読み書きの容量**（RCU/WCU）。**1 RCU ≒ 4KB の強整合読み取り1回/秒**・**1 WCU ≒ 1KB の書き込み1回/秒**。⚠️ **書きは読みの5倍の単価**（実測: 0.000742 / 0.0001484）。⚠️ **まだ効かない**——**variant は `BillingMode` だけで決まる**ので、**この数を `capacity_rps` へ写す経路が無い**（docs/51 §4.1 案C を落とした）
+dynamodb	AWS::DynamoDB::Table	ResourcePolicy	ResourcePolicy		normal	📦	➖	resourcePolicy	--resource-policy	ネスト型（1項目: PolicyDocument） / **リソースベースのポリシー**。⚠️ **権限はシムに無い**（IAM は docs/14 §4 段3）
+dynamodb	AWS::DynamoDB::Table	SSESpecification	SSESpecification		normal	📦	➖	encryption	--sse-specification	ネスト型（3項目: KMSMasterKeyId, SSEEnabled, SSEType） / **保管時の暗号化**。**KMS を使うと鍵の利用料が別に掛かる**が、**シムに計測点が無い**。⚠️ **秘密そのものではない**（鍵の参照だけ）
+dynamodb	AWS::DynamoDB::Table	StreamArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+dynamodb	AWS::DynamoDB::Table	StreamSpecification	StreamSpecification		normal	📦	🔨	stream	--stream-specification	ネスト型（2項目: ResourcePolicy, StreamViewType） / ⚠️ **変更ストリーム**——**発火源になりうる**（S3 → Lambda と同じ形）。⚠️ **順位6a の題材**（既存 IaC のイベント設定を辺へ復元する）なので、**この回では繋がない**（docs/51 §6）
+dynamodb	AWS::DynamoDB::Table	TableClass	string		normal	✅	🔨	tableClass	--table-class	**`STANDARD` / `STANDARD_INFREQUENT_ACCESS`**。⚠️ **単価が変わる**（実測: IA は読み書きとも約1.25倍・保管は安い）。⚠️ **まだ効かない**——**variant は `BillingMode` だけ**で、**カタログの単価は STANDARD のもの**である
+dynamodb	AWS::DynamoDB::Table	TableName	string	createOnly	normal	📦	➖	tableName	--table-name	**名前**。⚠️ **createOnly**（変えると作り直し）。**性能にも料金にも効かない**
+dynamodb	AWS::DynamoDB::Table	Tags	array<Tag>		normal	📦	➖	tags	--tags	ネスト型（2項目: Key, Value） / **タグ**。**課金の内訳を分けるのに使われる**が、**シムの計算には効かない**
+dynamodb	AWS::DynamoDB::Table	TimeToLiveSpecification	TimeToLiveSpecification		normal	📦	➖	timeToLive	--time-to-live-specification	ネスト型（2項目: AttributeName, Enabled） / **期限切れ項目の自動削除**。⚠️ **削除ぶんは課金されない**のが実物の利点だが、**シムはデータ量を持たない**
+dynamodb	AWS::DynamoDB::Table	WarmThroughput	WarmThroughput		normal	📦	🔨	warmThroughput	--warm-throughput	ネスト型（2項目: ReadUnitsPerSecond, WriteUnitsPerSecond） / ⚠️ **急な増加に備えて温めておく容量**。**実物では「詰まり方」に効く**が、⚠️ **シムに暖機の概念が無い**（Lambda の `cold_start_ms` は在るが、**あれは1回ぶんの遅延**で、容量の話ではない）
+apigateway	AWS::ApiGatewayV2::Api	ApiEndpoint	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+apigateway	AWS::ApiGatewayV2::Api	ApiId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+apigateway	AWS::ApiGatewayV2::Api	ApiKeySelectionExpression	string		normal	📦	➖	apiKeySelectionExpression	--api-key-selection-expression	**API キーの取り出し方**（WebSocket 専用）。**認可はシムに無い**
+apigateway	AWS::ApiGatewayV2::Api	BasePath	string	writeOnly	normal	📦	➖	basePath	--base-path	**OpenAPI の basePath の扱い**（`ignore` / `prepend` / `split`）。**取り込み時だけ**
+apigateway	AWS::ApiGatewayV2::Api	Body	object	writeOnly	normal	📦	➖	body	--body	⚠️ **OpenAPI 定義そのもの**——**ここに経路も統合も全部書ける**。⚠️ **中身は読まない**（読むと OpenAPI の解釈がまるごと要る）
+apigateway	AWS::ApiGatewayV2::Api	BodyS3Location	BodyS3Location	writeOnly	normal	📦	➖	bodyS3Location	--body-s3-location	ネスト型（4項目: Bucket, Etag, Key, Version） / **OpenAPI 定義の置き場所**（S3）。**同上で中身は読まない**
+apigateway	AWS::ApiGatewayV2::Api	CorsConfiguration	Cors		normal	📦	➖	corsPreflight	--cors-configuration	ネスト型（6項目: AllowCredentials, AllowHeaders, AllowMethods, AllowOrigins, ExposeHeaders, MaxAge） / **ブラウザからの呼び出しの許可**。**シムに「どこから来たか」が無い**
+apigateway	AWS::ApiGatewayV2::Api	CredentialsArn	string	writeOnly	normal	📦	➖	credentialsArn	--credentials-arn	⚠️ **IAM ロールの ARN**——**鍵そのものではない**。**権限はシムに無い**（IAM は順位19）
+apigateway	AWS::ApiGatewayV2::Api	Description	string		normal	📦	➖	description	--description	説明文
+apigateway	AWS::ApiGatewayV2::Api	DisableExecuteApiEndpoint	boolean		normal	📦	➖	disableExecuteApiEndpoint	--disable-execute-api-endpoint	**既定のエンドポイントを塞ぐ**（独自ドメインだけにする）。**到達性はシムに無い**
+apigateway	AWS::ApiGatewayV2::Api	DisableSchemaValidation	boolean	writeOnly	normal	📦	➖	disableSchemaValidation	--disable-schema-validation	**OpenAPI 取り込み時の検証を切る**。**作成時だけの指示**
+apigateway	AWS::ApiGatewayV2::Api	ExecuteApiArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+apigateway	AWS::ApiGatewayV2::Api	FailOnWarnings	boolean	writeOnly	normal	📦	➖	failOnWarnings	--fail-on-warnings	**警告で作成を止めるか**。**作成時だけの指示**
+apigateway	AWS::ApiGatewayV2::Api	IpAddressType	string		normal	📦	➖	ipAddressType	--ip-address-type	**IPv4 / dualstack**。**シムに IP の概念が無い**
+apigateway	AWS::ApiGatewayV2::Api	Name	string		normal	📦	➖	apiName	--name	**名前**。性能にも料金にも効かない
+apigateway	AWS::ApiGatewayV2::Api	ProtocolType	string	createOnly	normal	✅	🔨	protocolType	--protocol-type	⚠️ **variant の出どころ**（docs/54 §2.2）。**`HTTP` → `http` ／ `WEBSOCKET` → `websocket`**。⚠️ **createOnly**（後から変えられない＝別物である）。⚠️ **まだ効かない**——**シムに「繋ぎっぱなし」の概念が無い**ので、**選べるが予測は変わらない**
+apigateway	AWS::ApiGatewayV2::Api	RouteKey	string	writeOnly	normal	📦	➖	routeKey	--route-key	**クイック作成の経路**（`GET /items` 等）。**`Target` と対で使う**
+apigateway	AWS::ApiGatewayV2::Api	RouteSelectionExpression	string		normal	📦	➖	routeSelectionExpression	--route-selection-expression	**どのフィールドで経路を選ぶか**（WebSocket で使う）。**シムに経路の概念が無い**
+apigateway	AWS::ApiGatewayV2::Api	Tags	object		normal	📦	➖	tags	--tags	**タグ**。課金の内訳を分けるが、計算には効かない
+apigateway	AWS::ApiGatewayV2::Api	Target	string	writeOnly	normal	📦	🔨	target	--target	⚠️ **クイック作成**（CLI 実測: `create-api --target arn:aws:lambda:...`）——⚠️ **`Route` も `Integration` も作らずに Lambda へ繋がる**。⚠️ **辺の復元で見落とすと「繋がっているのに線が出ない」**（docs/54 §3.1）
+apigateway	AWS::ApiGatewayV2::Api	Version	string		normal	📦	➖	version	--version	版の文字列
+apigateway	AWS::ApiGatewayV2::Route	ApiId	string	required|createOnly	normal	📦	🔨	api	--api-id	⚠️ **どの API のものか**——**必須**。⚠️ **辺の復元で使う**（docs/54 §3.1）
+apigateway	AWS::ApiGatewayV2::Route	ApiKeyRequired	boolean		normal	📦	➖	apiKeyRequired	--api-key-required	**API キーを要るか**（WebSocket 専用）。**認可はシムに無い**
+apigateway	AWS::ApiGatewayV2::Route	AuthorizationScopes	array<string>		normal	📦	➖	authorizationScopes	--authorization-scopes	**JWT のスコープ**。同上
+apigateway	AWS::ApiGatewayV2::Route	AuthorizationType	string		normal	📦	➖	authorizationType	--authorization-type	**認可の方式**（`NONE` / `AWS_IAM` / `JWT`）。**権限はシムに無い**
+apigateway	AWS::ApiGatewayV2::Route	AuthorizerId	string	writeOnly	normal	📦	➖	authorizer	--authorizer-id	**どの Authorizer を使うか**。⚠️ **Authorizer 型は台帳に入れていない**（docs/54 §4）
+apigateway	AWS::ApiGatewayV2::Route	ModelSelectionExpression	string		normal	📦	➖	modelSelectionExpression	--model-selection-expression	**どのモデルで検証するか**（WebSocket）。**Model 型は台帳に入れていない**
+apigateway	AWS::ApiGatewayV2::Route	OperationName	string		normal	📦	➖	operationName	--operation-name	**OpenAPI の operationId**。表示用
+apigateway	AWS::ApiGatewayV2::Route	RequestModels	object		normal	📦	➖	requestModels	--request-models	**要求の検証モデル**。同上
+apigateway	AWS::ApiGatewayV2::Route	RequestParameters	object	writeOnly	normal	📦	➖	requestParameters	--request-parameters	**必須パラメータの宣言**（WebSocket）。**シムに要求の中身が無い**
+apigateway	AWS::ApiGatewayV2::Route	RouteId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+apigateway	AWS::ApiGatewayV2::Route	RouteKey	string	required	normal	📦	➖	routeKey	--route-key	⚠️ **必須**。`GET /items` 等。**シムに経路の概念が無い**
+apigateway	AWS::ApiGatewayV2::Route	RouteResponseSelectionExpression	string		normal	📦	➖	routeResponseSelectionExpression	--route-response-selection-expression	**応答の選び方**（WebSocket）。**シムに応答の種類が無い**
+apigateway	AWS::ApiGatewayV2::Route	Target	string		normal	📦	🔨	target	--target	⚠️ **繋ぎ先の統合**（`integrations/{IntegrationId}`）——**辺の復元の途中経路**
+apigateway	AWS::ApiGatewayV2::Integration	ApiId	string	required|createOnly	normal	📦	🔨	api	--api-id	⚠️ **どの API のものか**——**必須**。⚠️ **辺の復元で使う**
+apigateway	AWS::ApiGatewayV2::Integration	ConnectionId	string		normal	📦	🔨	vpcLink	--connection-id	**どの VpcLink を使うか**。同上
+apigateway	AWS::ApiGatewayV2::Integration	ConnectionType	string		normal	📦	🔨	connectionType	--connection-type	⚠️ **`INTERNET` / `VPC_LINK`**——**VPC の中へ届くかどうか**。⚠️ **`VpcLink` 型は台帳に入れていない**（docs/54 §4）ので、**まだ辿れない**
+apigateway	AWS::ApiGatewayV2::Integration	ContentHandlingStrategy	string		normal	📦	➖	contentHandling	--content-handling-strategy	**バイナリの扱い**（`CONVERT_TO_BINARY` 等）。**シムに本文が無い**
+apigateway	AWS::ApiGatewayV2::Integration	CredentialsArn	string		normal	📦	➖	credentialsArn	--credentials-arn	⚠️ **IAM ロールの ARN**——**鍵ではない**。**権限はシムに無い**
+apigateway	AWS::ApiGatewayV2::Integration	Description	string		normal	📦	➖	description	--description	説明文
+apigateway	AWS::ApiGatewayV2::Integration	IntegrationId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+apigateway	AWS::ApiGatewayV2::Integration	IntegrationMethod	string		normal	📦	➖	integrationHttpMethod	--integration-method	**バックエンドへ投げるメソッド**。**シムにメソッドの概念が無い**
+apigateway	AWS::ApiGatewayV2::Integration	IntegrationSubtype	string		normal	📦	➖	integrationSubtype	--integration-subtype	**AWS サービス直叩きの種類**（`SQS-SendMessage` 等）。⚠️ **繋ぎ先が Lambda 以外になる道**だが、**この回では辿らない**
+apigateway	AWS::ApiGatewayV2::Integration	IntegrationType	string	required	normal	📦	🔨	integrationType	--integration-type	⚠️ **必須**。⚠️ **HTTP API で使えるのは `AWS_PROXY`（Lambda）と `HTTP_PROXY` の2つだけ**（CLI 実測・`AWS` / `HTTP` / `MOCK` は WebSocket 専用）。⚠️ **繋ぎ先の種類が決まる**ので、**辺の復元で見る**
+apigateway	AWS::ApiGatewayV2::Integration	IntegrationUri	string		normal	✅	🔨	integrationUri	--integration-uri	⚠️ **Lambda への結び付き**——**`AWS_PROXY` なら関数の ARN が入る**。⚠️ **辺の復元がここに懸かる**が、⚠️ **まだ繋いでいない**（docs/54 §3.1）——**`Api.Target` の直指しと2通りある**ので、**まとめて実装する回に ✅ へ上げる**
+apigateway	AWS::ApiGatewayV2::Integration	PassthroughBehavior	string		normal	📦	➖	passthroughBehavior	--passthrough-behavior	**変換テンプレートに合わない要求をどうするか**（WebSocket）。**同上**
+apigateway	AWS::ApiGatewayV2::Integration	PayloadFormatVersion	string		normal	📦	➖	payloadFormatVersion	--payload-format-version	**Lambda へ渡す形の版**（`1.0` / `2.0`）。**シムに本文が無い**
+apigateway	AWS::ApiGatewayV2::Integration	RequestParameters	object		normal	📦	➖	requestParameters	--request-parameters	**バックエンドへ渡す前の書き換え**。**同上**
+apigateway	AWS::ApiGatewayV2::Integration	RequestTemplates	object		normal	📦	➖	requestTemplates	--request-templates	**VTL の変換テンプレート**（WebSocket）。**同上**
+apigateway	AWS::ApiGatewayV2::Integration	ResponseParameters	object		normal	📦	➖	responseParameters	--response-parameters	**応答の書き換え**。**同上**
+apigateway	AWS::ApiGatewayV2::Integration	TemplateSelectionExpression	string		normal	📦	➖	templateSelectionExpression	--template-selection-expression	**どのテンプレートを使うか**（WebSocket）。**同上**
+apigateway	AWS::ApiGatewayV2::Integration	TimeoutInMillis	integer		normal	📦	🔨	timeout	--timeout-in-millis	⚠️ **バックエンドの待ち時間の上限**（HTTP API は既定 30秒）。⚠️ **タイムアウトの仕組みはシムに在る**（docs/22）が、**入口の側では見ていない**
+apigateway	AWS::ApiGatewayV2::Integration	TlsConfig	TlsConfig		normal	📦	➖	tlsConfig	--tls-config	ネスト型（1項目: ServerNameToVerify） / **バックエンドの証明書の検証**。**シムに TLS が無い**
+apigateway	AWS::ApiGatewayV2::Stage	AccessLogSettings	AccessLogSettings		normal	📦	➖	accessLogSettings	--access-log-settings	ネスト型（2項目: DestinationArn, Format） / **アクセスログの出し先**。⚠️ **別料金**（CloudWatch Logs）だが、**シムに計測点が無い**
+apigateway	AWS::ApiGatewayV2::Stage	ApiId	string	required|createOnly	normal	📦	➖	api	--api-id	⚠️ **どの API のものか**——**必須**
+apigateway	AWS::ApiGatewayV2::Stage	AutoDeploy	boolean		normal	📦	➖	autoDeploy	--auto-deploy	**変更を自動で反映するか**（HTTP API の既定の使い方）。**運用の設定**
+apigateway	AWS::ApiGatewayV2::Stage	ClientCertificateId	string		normal	📦	➖	clientCertificate	--client-certificate-id	**バックエンドへ提示する証明書**（WebSocket）。**シムに TLS が無い**
+apigateway	AWS::ApiGatewayV2::Stage	DefaultRouteSettings	RouteSettings		normal	✅	🔨	defaultRouteSettings	--default-route-settings	ネスト型（5項目: DataTraceEnabled, DetailedMetricsEnabled, LoggingLevel, ThrottlingBurstLimit, ThrottlingRateLimit） / ⚠️ **スロットリングの値**（`ThrottlingRateLimit` / `ThrottlingBurstLimit`）——**「弾く」量の出どころ**。⚠️ **既定はアカウント単位で 10,000 rps・バースト 5,000**（公式実測）。⚠️ **まだ効かない**——**`429` で弾く仕組みがシムに無い**（容量超過は遅くなる）
+apigateway	AWS::ApiGatewayV2::Stage	DeploymentId	string		normal	📦	➖	deployment	--deployment-id	**どの Deployment を指すか**。⚠️ **`Deployment` 型は台帳に入れていない**（**HTTP API は `AutoDeploy` が普通**なので、経路の復元に要らない）
+apigateway	AWS::ApiGatewayV2::Stage	Description	string		normal	📦	➖	description	--description	説明文
+apigateway	AWS::ApiGatewayV2::Stage	RouteSettings	object		normal	📦	🔨	routeSettings	--route-settings	⚠️ **経路ごとのスロットリング**——**`DefaultRouteSettings` の上書き**。⚠️ **経路の概念がシムに無い**ので、**まとめてしか見られない**
+apigateway	AWS::ApiGatewayV2::Stage	StageName	string	required|createOnly	normal	📦	➖	stageName	--stage-name	⚠️ **必須**。`prod` / `$default` 等。**公開の単位の名前**
+apigateway	AWS::ApiGatewayV2::Stage	StageVariables	object		normal	📦	➖	variables	--stage-variables	**ステージごとの変数**（統合先の切り替えに使う）。⚠️ **辿ると経路が動的になる**ので読まない
+apigateway	AWS::ApiGatewayV2::Stage	Tags	object		normal	📦	➖	tags	--tags	**タグ**
+iam	AWS::IAM::Role	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::Role	AssumeRolePolicyDocument	object|string	required	normal	📦	➖	assumedBy	--assume-role-policy-document	⚠️ **信頼ポリシー**（**誰がこの Role を引き受けられるか**）。⚠️ **必須**（スキーマ実測）。⚠️ **opaque 保持**（docs/55 §7）——**要約は出すが編集はさせない**。⚠️ **`lambda.amazonaws.com` が Principal に居るかで「これは Lambda 用の Role か」が読める**が、**v1 では読まない**（docs/55 §12）
+iam	AWS::IAM::Role	Description	string		normal	📦	➖	description	--description	説明文。往復で落とさない
+iam	AWS::IAM::Role	ManagedPolicyArns	array<string>		normal	📦	➖	managedPolicies	--managed-policy-arns	⚠️ **Role → ManagedPolicy の辿り先**（docs/55 §6.2）。⚠️ **`Ref` はポリシー ARN を返す**ので、そのまま並べるのが普通。⚠️ **AWS 管理ポリシーの ARN（`arn:aws:iam::aws:policy/…`）はテンプレート外**なので、**辿れないのが正しい**（docs/55 §6.1.2 の「外部または未解決」）
+iam	AWS::IAM::Role	MaxSessionDuration	integer		normal	📦	➖	maxSessionDuration	--max-session-duration	引き受けたセッションの有効時間（秒）。**シムに時間の概念が無い**
+iam	AWS::IAM::Role	Path	string	createOnly	normal	📦	➖	path	--path	⚠️ **`createOnly`**。**IAM の名前空間**（`/service-role/` など）。**整理用で、権限には効かない**
+iam	AWS::IAM::Role	PermissionsBoundary	string		normal	📦	➖	permissionsBoundary	--permissions-boundary	⚠️ **Role → ManagedPolicy の辿り先**。⚠️ **「上限を課す」意味は画面に出さない**（docs/55 §12）——**権限の計算をしていないのに「制限されている」と読ませると嘘になる**
+iam	AWS::IAM::Role	Policies	array<Policy>		normal	📦	➖	inlinePolicies	--	ネスト型（2項目: PolicyDocument, PolicyName） / ⚠️ **インラインポリシー**（Role の中に直接書く形）。⚠️ **`AWS::IAM::Policy` を別リソースに切る形とは別**——**こちらは Role の一部**なので、**関連欄には出ない**（辿る参照が無い）
+iam	AWS::IAM::Role	RoleId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::Role	RoleName	string	createOnly	normal	📦	➖	roleName	--role-name	⚠️ **`createOnly`**（スキーマ実測）。⚠️ **省略すると CFn が物理IDを振る**。⚠️ **名前を書くと `CAPABILITY_NAMED_IAM` が要る**（[公式](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/using-iam-template.html)）——**デプロイ時の追加確認になるので、実テンプレートでは省くことが多い**
+iam	AWS::IAM::Role	Tags	array<Tag>		normal	📦	➖		--tags	ネスト型（2項目: Key, Value） / タグ。**全サービス共通で📦**
+iam	AWS::IAM::InstanceProfile	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::InstanceProfile	InstanceProfileName	string	createOnly	normal	📦	➖	instanceProfileName	--instance-profile-name	⚠️ **`createOnly`**。⚠️ **`Ref` が返すのはこの名前**（[公式](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/aws-resource-iam-instanceprofile.html)）——**`EC2.IamInstanceProfile` は名前を受けるので `Ref` が正しい形**（docs/55 §6.1.1）
+iam	AWS::IAM::InstanceProfile	Path	string	createOnly	normal	📦	➖	path	--path	名前空間。`Role.Path` と同じ
+iam	AWS::IAM::InstanceProfile	Roles	array<string>	required	normal	📦	➖	roles	--role-name	⚠️ **InstanceProfile → Role の辿り先**。⚠️ **必須**（スキーマ実測）。⚠️ **実質1件**——**API は配列だが、AWS は1つしか受け付けない**
+iam	AWS::IAM::ManagedPolicy	AttachmentCount	integer	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	CreateDate	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	DefaultVersionId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	Description	string	createOnly	normal	📦	➖	description	--description	⚠️ **`createOnly`**（スキーマ実測）——**説明文なのに作り直しになる**
+iam	AWS::IAM::ManagedPolicy	Groups	array<string>		normal	📦	➖	groups	--group-name	⚠️ **`AWS::IAM::Group` を台帳に入れていない**ので、**辿る先が無い**（docs/55 §2）。⚠️ **✅ にすると「関係を決めている」と読めるが、実際には何も繋がらない**
+iam	AWS::IAM::ManagedPolicy	IsAttachable	boolean	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	ManagedPolicyName	string	createOnly	normal	📦	➖	managedPolicyName	--policy-name	⚠️ **`createOnly`**。⚠️ **`Ref` が返すのは名前ではなくポリシー ARN**（docs/55 §6.1.1）——**`Role.ManagedPolicyArns` にそのまま並べられるのはこのため**
+iam	AWS::IAM::ManagedPolicy	Path	string	createOnly	normal	📦	➖	path	--path	名前空間。`Role.Path` と同じ
+iam	AWS::IAM::ManagedPolicy	PermissionsBoundaryUsageCount	integer	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	PolicyArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	PolicyDocument	object|string	required	normal	📦	➖	document	--policy-document	⚠️ **ポリシー本文**。⚠️ **必須**（スキーマ実測）。**opaque 保持＋要約**（docs/55 §7）
+iam	AWS::IAM::ManagedPolicy	PolicyId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	Roles	array<string>		normal	📦	➖	roles	--role-name	⚠️ **ManagedPolicy → Role の辿り先**（`Policy.Roles` と同じ向き）。⚠️ **`Role.ManagedPolicyArns` と両方向が在りうる**——**どちらで書いても関連は繋がる**
+iam	AWS::IAM::ManagedPolicy	UpdateDate	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::ManagedPolicy	Users	array<string>		normal	📦	➖	users	--user-name	⚠️ **`AWS::IAM::User` を台帳に入れていない**（`ManagedPolicy.Groups` と同じ理由）
+iam	AWS::IAM::Policy	Groups	array<string>		normal	📦	➖	groups	--group-name	⚠️ **`AWS::IAM::Group` を台帳に入れていない**（`ManagedPolicy.Groups` と同じ理由）
+iam	AWS::IAM::Policy	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+iam	AWS::IAM::Policy	PolicyDocument	object|string	required	normal	📦	➖	document	--policy-document	⚠️ **ポリシー本文**。⚠️ **必須**（スキーマ実測）。**opaque 保持＋要約**（docs/55 §7）
+iam	AWS::IAM::Policy	PolicyName	string	required	normal	📦	➖	policyName	--policy-name	⚠️ **必須**（スキーマ実測）。⚠️ **`Role.Policies` のインライン側にも同じ名前の欄が在る**——**別リソースに切ったか、Role の中に書いたかの違い**
+iam	AWS::IAM::Policy	Roles	array<string>		normal	📦	➖	roles	--role-name	⚠️ **Policy → Role の辿り先**（docs/55 §5.1.1）——⚠️ **参照は Policy 側から出る**ので、**Role から見ると逆向き**である。⚠️ **「IAM へ辿り着いたら IAM の型だけ辿る」規則が必要なのはこのため**——**順方向だけに絞ると、付いたポリシーが見えなくなる**
+iam	AWS::IAM::Policy	Users	array<string>		normal	📦	➖	users	--user-name	⚠️ **`AWS::IAM::User` を台帳に入れていない**（`ManagedPolicy.Groups` と同じ理由）
+eventbridge	AWS::Events::Rule	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+eventbridge	AWS::Events::Rule	Description	string		normal	📦	➖	description	--description	説明文
+eventbridge	AWS::Events::Rule	EventBusName	string		normal	✅	🔨	eventBusName	--event-bus-name	⚠️ **どのバスに載っているか**。⚠️ **省略すると既定バス（`default`）**なので、**テンプレートに書かれていないことのほうが普通**である。⚠️ **スケジュール規則と併用できない**（公式・docs/56 §5.2）——**CFn のスキーマでは表せない制約**なので、**診断に出す**。段6
+eventbridge	AWS::Events::Rule	EventPattern	object|string		normal	✅	🔨	eventPattern	--event-pattern	⚠️ **何に反応するか**。⚠️ **有無が入口の種類を決める**（docs/56 §5.1）——**これだけ在る規則は「上流の量を人が入れる」入口**になる。⚠️ **中身では分岐しない**（docs/56 §10）——**合致判定は実物の意味論そのもの**で、**入れると「実物と違う」が増える**。⚠️ **1行の要約だけ出す**（段6・docs/56 §7）
+eventbridge	AWS::Events::Rule	Name	string	createOnly	normal	📦	➖	name	--name	⚠️ **createOnly**（後から変えられない）。⚠️ **`Targets` から名前で指される**（`put-targets --rule`）が、**CFn では同じ型の中に書く**
+eventbridge	AWS::Events::Rule	RoleArn	string		normal	✅	➖	roleArn	--role-arn	⚠️ **配り先を呼ぶときに使うロール**。⚠️ **要らない配り先のほうが多い**——**Lambda / SNS / SQS は呼ばれる側のポリシーで許す**ので、**要るのは ECS・Step Functions 等**（`IAM_REFS` では `Optional`）。⚠️ **✅ にしたのは編集させるため**（docs/55 §8.2 段2 と同じ）——⚠️ **➖ は「実物でも性能・料金に影響しない」**で、**🔨 ではない**（**権限を予測に入れる気が無い以上、将来の実装漏れとして登録するのは嘘**）
+eventbridge	AWS::Events::Rule	ScheduleExpression	string		normal	✅	🔨	scheduleExpression	--schedule-expression	⚠️ **`rate(N 単位)` は rps へ換算する**（`rate(1 minute)` → `1/60 rps`）——⚠️ **手入力させない**（**式が正本**）。⚠️ **`cron(...)` は換算しない**——**「読めません」と言う**。⚠️ **`0 rps` にしない**（**「動かない」という嘘**になる）。⚠️ **既定バスでしか使えない**（公式・docs/56 §5.2）が、**CFn では書けてしまう**。段5
+eventbridge	AWS::Events::Rule	State	enum(DISABLED,ENABLED,ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS)		normal	✅	🔨	state	--state	⚠️ **`ENABLED` / `DISABLED` / `ENABLED_WITH_ALL_CLOUDTRAIL_MANAGEMENT_EVENTS`**（**スキーマ実測の3値**）。⚠️ **止まっている規則は配らない**が、⚠️ **線は残して流量だけ 0 にする**（docs/56 §4.3）——**線が消えると「設定が無い」と区別できない**。⚠️ **設定値も消さない**（**戻せば元の値で動く**）。段6
+eventbridge	AWS::Events::Rule	Tags	array<Tag>		normal	📦	➖	tags	--tags	ネスト型（2項目: Key, Value） / **タグ**。課金の内訳を分けるが、計算には効かない
+eventbridge	AWS::Events::Rule	Targets	array<Target>		normal	✅	🔨	targets	put-targets --targets	ネスト型（17項目: AppSyncParameters, Arn, BatchParameters, DeadLetterConfig, EcsParameters, HttpParameters, Id, Input …他9件） / ⚠️ **配る先**——**イベント辺の出どころ**。⚠️ **1つの規則が最大5つまで持てる**（公式のクォータ）ので、**ここが fan-out の実体**である。⚠️ **段4で復元する**——**S3 の `NotificationConfiguration` と共通の器に載せる**（docs/56 §2・順位6a を吸収）。⚠️ **`put-rule` にこの引数は無い**（CLI 実測）——**`put-targets` が別コマンド**
+eventbridge	AWS::Events::EventBus	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+eventbridge	AWS::Events::EventBus	DeadLetterConfig	object		normal	📦	🔨	deadLetterConfig	--dead-letter-config	⚠️ **配れなかった出来事の行き先**（SQS キュー）。⚠️ **実物では効く**——**溜まるし、そのキューに料金が付く**——が、⚠️ **シムに「失敗した要求の行き先」が無い**（詰まりは遅くなる形でしか表せない）
+eventbridge	AWS::Events::EventBus	Description	string		normal	📦	➖	description	--description	説明文
+eventbridge	AWS::Events::EventBus	EventSourceName	string	writeOnly	normal	📦	➖	eventSourceName	--event-source-name	⚠️ **パートナーイベントバス**（SaaS から直接受ける）の元になる名前。⚠️ **writeOnly**（**作成時だけ渡し、読み出せない**）。**外部との接続は v1 の対象外**
+eventbridge	AWS::Events::EventBus	KmsKeyIdentifier	string		normal	📦	➖	kmsKeyIdentifier	--kms-key-identifier	⚠️ **バスの中の出来事を保管時に暗号化する鍵**。⚠️ **鍵そのものではなく識別子**なので `normal`。**シムに暗号化の概念が無い**
+eventbridge	AWS::Events::EventBus	LogConfig	object		normal	📦	➖	logConfig	--log-config	⚠️ **バスのログをどこへ出すか**。⚠️ **別料金**（CloudWatch Logs 等）だが、**シムに計測点が無い**（API Gateway の `AccessLogSettings` と同じ扱い）
+eventbridge	AWS::Events::EventBus	Name	string	required|createOnly	normal	📦	➖	name	--name	⚠️ **必須かつ createOnly**（**スキーマ実測**——`Rule` には必須が1つも無いのと対照的）。⚠️ **`default` は作れない**（**最初から在る**）ので、**この型が在るのは「独自のバスを立てた」ときだけ**である
+eventbridge	AWS::Events::EventBus	Policy	object|string		normal	📦	➖	policy	put-permission --policy	⚠️ **誰がこのバスへ送ってよいか**（リソースベースポリシー）。⚠️ **IAM のポリシー本文と同じく opaque 保持**（docs/55 §7）——**中身は解釈しない**。⚠️ **`create-event-bus` にこの引数は無い**（CLI 実測）——**`put-permission` が別コマンド**
+eventbridge	AWS::Events::EventBus	Tags	array<Tag>		normal	📦	➖	tags	--tags	ネスト型（2項目: Key, Value） / **タグ**
+sns	AWS::SNS::Topic	ArchivePolicy	object		normal	📦	🔨	archivePolicy	--attributes ArchivePolicy=...	⚠️ **FIFO で何日ぶん保持するか**。⚠️ **別料金**（保管量）だが、**シムに保存量の状態が無い**（S3 と同じ理由）
+sns	AWS::SNS::Topic	ContentBasedDeduplication	boolean		normal	📦	🔨	contentBasedDeduplication	--attributes ContentBasedDeduplication=true	⚠️ **FIFO で本文から重複を判定する**。⚠️ **実物では配信数が減る**（＝料金に効く）が、**シムに本文も重複の概念も無い**
+sns	AWS::SNS::Topic	DataProtectionPolicy	object		normal	📦	➖	dataProtectionPolicy	put-data-protection-policy	⚠️ **本文の中の個人情報を見つけて隠す規則**。⚠️ **中身は読まない**（opaque 保持）——**シムに本文が無い**
+sns	AWS::SNS::Topic	DeliveryStatusLogging	array<LoggingConfig>		normal	📦	➖	loggingConfig	--attributes ...FeedbackRoleArn=...	ネスト型（4項目: FailureFeedbackRoleArn, Protocol, SuccessFeedbackRoleArn, SuccessFeedbackSampleRate） / **配信の成否をログへ出す**。⚠️ **別料金**（CloudWatch Logs）だが、**シムに計測点が無い**（API Gateway の `AccessLogSettings` と同じ扱い）
+sns	AWS::SNS::Topic	DisplayName	string		normal	📦	➖	displayName	--attributes DisplayName=...	**SMS の差出人名**。表示用
+sns	AWS::SNS::Topic	FifoThroughputScope	string		normal	📦	🔨	fifoThroughputScope	--attributes FifoThroughputScope=...	⚠️ **FIFO の上限をトピック単位で見るかメッセージグループ単位で見るか**。⚠️ **実物では捌ける量が変わる**が、**シムにメッセージグループが無い**
+sns	AWS::SNS::Topic	FifoTopic	boolean	createOnly	normal	✅	🔨	fifo	--attributes FifoTopic=true	⚠️ **variant の出どころ**（docs/57 §4.3）。⚠️ **createOnly**（後から変えられない＝別物）。⚠️ **接続の制約も持つ**——**FIFO トピックが盤面で配れるのは SQS だけ**（**Lambda を直接購読させる構成は実物では作れない**）。⚠️ **順序そのものはシムに無い**ので、**選べるが予測は変わらない**。段1・段3
+sns	AWS::SNS::Topic	KmsMasterKeyId	string		normal	📦	➖	masterKey	--attributes KmsMasterKeyId=...	⚠️ **保管時の暗号化の鍵**。⚠️ **鍵そのものではなく識別子**なので `normal`。**シムに暗号化の概念が無い**
+sns	AWS::SNS::Topic	SignatureVersion	string		normal	📦	➖	signatureVersion	--attributes SignatureVersion=...	**署名の方式**（1 / 2）。**受け取る側が検証に使う**。**シムに署名が無い**
+sns	AWS::SNS::Topic	Subscription	array<Subscription>		normal	✅	🔨	subscription	（`Topic` の属性ではなく CFn 固有）	ネスト型（2項目: Endpoint, Protocol） / ⚠️ **トピックの中に書く配り先**（`Endpoint` と `Protocol` の2つだけ・実測）。⚠️ **別リソースの `Subscription` と2通りある**ので、**両方読まないと「繋がっているのに線が出ない」**（`Api.Target` で踏んだ形・docs/54 §3.1）。段2
+sns	AWS::SNS::Topic	Tags	array<Tag>		normal	📦	➖	tags	--tags	ネスト型（2項目: Key, Value） / **タグ**。課金の内訳を分けるが、計算には効かない
+sns	AWS::SNS::Topic	TopicArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sns	AWS::SNS::Topic	TopicName	string	createOnly	normal	✅	➖	topicName	--name	⚠️ **createOnly**。⚠️ **FIFO トピックは `.fifo` で終わる必要が在る**（公式）——**満たしていなければ診断で言う**（docs/57 §6）。⚠️ **`sim_effect` は ➖**——**実物でも性能・料金には影響しない**
+sns	AWS::SNS::Topic	TracingConfig	string		normal	📦	➖	tracingConfig	--attributes TracingConfig=...	**X-Ray のトレースを通すか**。⚠️ **別料金**（X-Ray）だが、**シムに計測点が無い**
+sns	AWS::SNS::Subscription	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sns	AWS::SNS::Subscription	DeliveryPolicy	object|string		normal	📦	🔨	deliveryPolicy	--attributes DeliveryPolicy=...	⚠️ **HTTP 宛の再試行の仕方**。⚠️ **実物では配信数が増える**（＝料金に効く）が、**シムに失敗と再試行が無い**
+sns	AWS::SNS::Subscription	Endpoint	string	createOnly	normal	✅	🔨	endpoint	--notification-endpoint	⚠️ **createOnly**。⚠️ **どこへ配るか**——**結合型のもう片方**。⚠️ **盤面の外を指すことが多い**（メール・HTTP・SMS）——**そのときは線にしないが、正本には残す**（docs/57 §4.2）。段2
+sns	AWS::SNS::Subscription	FilterPolicy	object|string		normal	📦	🔨	filterPolicy	--attributes FilterPolicy=...	⚠️ **購読ごとの絞り込み**——**同じトピックでも購読ごとに違う**。⚠️ **中身では分岐しない**（docs/57 §4.4）——**1行の要約だけ出す**。⚠️ **同じ宛先への発火は、購読が何本あっても最大1倍**（**保守的な近似**）——**`Events::Rule.Targets` とは逆の判断**で、**理由は「条件が付いているか」**
+sns	AWS::SNS::Subscription	FilterPolicyScope	string		normal	📦	🔨	filterPolicyScope	--attributes FilterPolicyScope=...	⚠️ **属性で絞るか本文で絞るか**。⚠️ **本文で絞るとスキャン料金が別に掛かる**が、**シムに本文が無い**
+sns	AWS::SNS::Subscription	Protocol	string	required|createOnly	normal	✅	🔨	protocol	--protocol	⚠️ **必須かつ createOnly**。⚠️ **宛先の型と照合する**（docs/57 §4.1）——**`lambda` 以外で Lambda を指していたら辺にしない**。⚠️ **照合しないと、実物では届かない線が盤面に出る**。段2
+sns	AWS::SNS::Subscription	RawMessageDelivery	boolean		normal	📦	➖	rawMessageDelivery	--attributes RawMessageDelivery=true	**SNS の封筒を外して中身だけ渡すか**。**シムに本文が無い**
+sns	AWS::SNS::Subscription	RedrivePolicy	object|string		normal	📦	🔨	deadLetterQueue	--attributes RedrivePolicy=...	⚠️ **配れなかったものの行き先**（SQS）。⚠️ **実物では溜まるし料金も付く**が、**シムに「失敗した要求の行き先」が無い**（EventBridge の `DeadLetterConfig` と同じ）
+sns	AWS::SNS::Subscription	Region	string	writeOnly	normal	📦	➖	region	（CFn 固有）	⚠️ **トピックが別リージョンに在るときに書く**。⚠️ **writeOnly**（読み出せない）。**盤面の地域はノードが持つ**（docs/07 §10）
+sns	AWS::SNS::Subscription	ReplayPolicy	object|string		normal	📦	🔨	replayPolicy	--attributes ReplayPolicy=...	⚠️ **保管したものを流し直す**。⚠️ **シムに時間の巻き戻しが無い**（docs/56 の `Archive` と同じ）
+sns	AWS::SNS::Subscription	SubscriptionRoleArn	string		normal	📦	➖	subscriptionRoleArn	--attributes SubscriptionRoleArn=...	⚠️ **Firehose 宛のときだけ要る IAM ロール**。⚠️ **ARN であって鍵ではない**。**権限はシムに無い**（docs/55）
+sns	AWS::SNS::Subscription	TopicArn	string	required|createOnly	normal	✅	🔨	topic	--topic-arn	⚠️ **必須かつ createOnly**。⚠️ **どのトピックか**——**結合型の片割れ**（docs/57 §4.1）。⚠️ **参照の向きが流れと逆**（**購読側から指す**）ので、**`EventHop` の直接型では復元できない**。段2
+sns	AWS::SNS::TopicPolicy	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+sns	AWS::SNS::TopicPolicy	PolicyDocument	object|string	required	normal	📦	➖	policyDocument	--attributes Policy=...	⚠️ **誰が publish してよいか**（リソースベースポリシー）。⚠️ **IAM のポリシー本文と同じく opaque 保持**（docs/55 §7）——**中身は解釈しない**。⚠️ **ARN とアカウントIDが入るが `normal`**（**伏せると往復が壊れる**）
+sns	AWS::SNS::TopicPolicy	Topics	array<string>	required	normal	📦	🔨	topics	--topic-arn	⚠️ **どのトピックに付けるか**（**複数に付けられる**）。⚠️ **建物にはならない**（IAM のポリシーと同じ扱い）が、**関連としては辿れる**
+cloudwatch	AWS::CloudWatch::Alarm	ActionsEnabled	boolean		normal	📦	🔨	actionsEnabled	--actions-enabled	⚠️ **アクションを出すかどうか**。⚠️ **`false` なら状態は変わるが何も起こさない**。⚠️ **EventBridge の `Rule.State: DISABLED` と同じ形**（docs/56）——**線を残して流量だけ 0** にする。⚠️ **段4 で効かせる**
+cloudwatch	AWS::CloudWatch::Alarm	AlarmActions	array<string>		normal	📦	🔨	alarmActions	--alarm-actions	⚠️ **ALARM になったときの直接の宛先**（Lambda / SNS / ASG ポリシー / EC2 アクション）。⛔ **案えが採ったのは EventBridge 経路**なので、**このシムはここを読まない**（docs/68 §1.5.6・§2 ① 論点3）。⛔ **「受け手なし」とは言わない**——**有効な CFn であり、実物では届く**。✅ **無損失で保持し、診断は `Info` で「保持するがシムには反映しない」と言う**（同 §2 ⑦）
+cloudwatch	AWS::CloudWatch::Alarm	AlarmDescription	string		normal	📦	➖	alarmDescription	--alarm-description	⚠️ **人向けの説明**。**性能にも料金にも影響しない**
+cloudwatch	AWS::CloudWatch::Alarm	AlarmName	string	createOnly	normal	📦	➖	alarmName	--alarm-name	⚠️ **アラームの名前**（`createOnly`——**変えると作り直しになる**）。⚠️ **盤面の呼び名は論理 ID から組む**（`naming::building`）ので、**ここは正本の値**である
+cloudwatch	AWS::CloudWatch::Alarm	Arn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+cloudwatch	AWS::CloudWatch::Alarm	ComparisonOperator	string		normal	📦	🔨	comparisonOperator	--comparison-operator	⚠️ **しきい値の向き**（`GreaterThanThreshold` 等）。**`Threshold` と対**である
+cloudwatch	AWS::CloudWatch::Alarm	DatapointsToAlarm	integer		normal	📦	🔨	datapointsToAlarm	--datapoints-to-alarm	⚠️ **N 期間のうち M 個で鳴らす**（M-out-of-N）。**`Period` と同じ段**（docs/68 §2 ④）
+cloudwatch	AWS::CloudWatch::Alarm	Dimensions	array<Dimension>		normal	📦	🔨	dimensions	--dimensions	ネスト型（2項目: Name, Value） / ⚠️ **どのリソースのメトリクスか**。⛔ **①は「`Dimensions` なし」と決めた**（docs/68 §2 ① 論点1）——**1台 = 1リージョン内の1つの警報原因**である。📝 **ノード単位の監視は `Dimensions` 対応の回へ**（同 §2 ① 案B）
+cloudwatch	AWS::CloudWatch::Alarm	EvaluateLowSampleCountPercentile	string		normal	📦	🔨	evaluateLowSampleCountPercentile	--evaluate-low-sample-count-percentile	⚠️ **標本が少ないときに分位で判定するか**。**`ExtendedStatistic` と対**である
+cloudwatch	AWS::CloudWatch::Alarm	EvaluationCriteria	EvaluationCriteria		normal	📦	🔨		--evaluation-criteria	ネスト型（1項目: PromQLCriteria） / ⚠️ **評価の条件**（入れ子）。**`Threshold` 系と同じ扱い**
+cloudwatch	AWS::CloudWatch::Alarm	EvaluationInterval	integer		normal	📦	🔨		--evaluation-interval	⚠️ **評価の間隔**。**`Period` と同じ段**（docs/68 §2 ④）
+cloudwatch	AWS::CloudWatch::Alarm	EvaluationPeriods	integer		normal	📦	🔨	evaluationPeriods	--evaluation-periods	⚠️ **何期間ぶんで判定するか**。**`Period` と同じ段で再評価する**（docs/68 §2 ④）
+cloudwatch	AWS::CloudWatch::Alarm	EvaluationWindow	EvaluationWindow		normal	📦	🔨		--evaluation-window	ネスト型（2項目: SlidingWindow, WallClockWindow） / ⚠️ **評価する時間帯の指定**（入れ子）。⛔ **シムに時刻帯の概念が無い**
+cloudwatch	AWS::CloudWatch::Alarm	ExtendedStatistic	string		normal	📦	🔨	extendedStatistic	--extended-statistic	⚠️ **パーセンタイル指定**（`p95` 等）。⛔ **`Statistic` と同じ理由**。⚠️ **シムの p95 とは別物**——**あちらは応答時間**で、こちらは**任意メトリクスの分位**
+cloudwatch	AWS::CloudWatch::Alarm	InsufficientDataActions	array<string>		normal	📦	🔨	insufficientDataActions	--insufficient-data-actions	⚠️ **データ不足のときの宛先**。**`AlarmActions` と同じ扱い**（直接経路）。⛔ **`INSUFFICIENT_DATA` はシムに現れない**（**毎 tick 必ず値が出る**）
+cloudwatch	AWS::CloudWatch::Alarm	MetricName	string		normal	✅	🔨	metricName	--metric-name	⚠️ **何を見張るか**——**①の中核**（docs/68 §2 ① 論点1）。⚠️ **盤面が `CauseKind` ごと・リージョンごとに発行する固定カスタムメトリクス**を指す（**門・枠・timeout・過負荷・キュー滞留の5つ**）。⚠️ **`✅` にしたのは、これがプレイヤーの選ぶ設計判断だから**——⛔ **`📦` では編集できない**（`Editability::HeldOnly`）ので、**どの原因を見張るか選べなくなる**（Bedrock の `InferenceProfileName` で1度間違えた形）。⚠️ **`sim_effect` は 🔨**——**段4 で効かせる**
+cloudwatch	AWS::CloudWatch::Alarm	Metrics	array<MetricDataQuery>		normal	📦	🔨	metrics	--metrics	ネスト型（7項目: AccountId, Expression, Id, Label, MetricStat, Period, ReturnData） / ⚠️ **数式・複数メトリクスの合成**（`MetricDataQuery` の配列）。⛔ **メトリクスの汎用モデルは対象外**（docs/68 §3——**案い を採らなかった**）
+cloudwatch	AWS::CloudWatch::Alarm	Namespace	string		normal	📦	🔨	namespace	--namespace	⚠️ **メトリクスの名前空間**。⚠️ **①では盤面が出す固定のカスタムメトリクス**なので、**選ばせない**（docs/68 §2 ① 論点1）
+cloudwatch	AWS::CloudWatch::Alarm	OKActions	array<string>		normal	📦	🔨	okActions	--ok-actions	⚠️ **OK へ戻ったときの宛先**。**`AlarmActions` と同じ扱い**（直接経路）
+cloudwatch	AWS::CloudWatch::Alarm	Period	integer		normal	📦	🔨	period	--period	⚠️ **評価の粒度（秒）**。⚠️ **このシムの 1 tick ＝ 1分**なので、**基本5分／詳細1分の違いは「警報が何 tick 遅れるか」として表せる**。⛔ **いまは表していない**——📝 **料金と同じ段で再評価する**（docs/68 §2 ④）（**料金が無いと「常に細かいほうが得」で選択にならない**）
+cloudwatch	AWS::CloudWatch::Alarm	Statistic	string		normal	📦	🔨	statistic	--statistic	⚠️ **集計方法**（`Sum` / `Average` 等）。⛔ **シムに集計の選択肢が無い**
+cloudwatch	AWS::CloudWatch::Alarm	Tags	array<Tag>		normal	📦	🔨	tags	--tags	ネスト型（2項目: Key, Value） / ⚠️ **コスト配分タグ**（全サービス共通の扱い）
+cloudwatch	AWS::CloudWatch::Alarm	Threshold	number		normal	📦	🔨	threshold	--threshold	⚠️ **しきい値そのもの**。⛔ **このシムに「しきい値」が無い**——**原因は出ているか出ていないかの2値**（`alarm::CauseKind`）である。⛔ **`➖` にしない**——**実物では確実に効く**（いつ鳴るかが変わる）
+cloudwatch	AWS::CloudWatch::Alarm	ThresholdMetricId	string		normal	📦	🔨	thresholdMetricId	--threshold-metric-id	⚠️ **異常検知の band を指す**（`AWS::CloudWatch::AnomalyDetector` の結果）。⛔ **`AnomalyDetector` は v1 で扱わない**（docs/68 §1.5.2 の棚B）
+cloudwatch	AWS::CloudWatch::Alarm	TreatMissingData	string		normal	📦	🔨	treatMissingData	--treat-missing-data	⚠️ **データが無い期間をどう扱うか**（`notBreaching` 等）。⛔ **このシムに「データが無い」が無い**——**毎 tick 必ず値が出る**
+cloudwatch	AWS::CloudWatch::Alarm	Unit	string		normal	📦	🔨	unit	--unit	⚠️ **メトリクスの単位**。⛔ **固定カスタムメトリクスなので選ばせない**
+cloudwatch	AWS::CloudWatch::Alarm	WarmUpConfiguration	WarmUpConfiguration		normal	📦	🔨		--warm-up-configuration	ネスト型（2項目: OnlyStartEvaluatingAfterWarmUpPeriodEnds, WarmUpPeriodDurationInMinutes） / ⚠️ **評価を始めるまでの助走**（入れ子）。⛔ **シムに助走の概念が無い**
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	CreatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	Description	string	createOnly	normal	📦	➖	description	--description	**説明文**。⚠️ **`createOnly`**（後から変えられない＝別物）だが、**性能にも料金にも効かない**
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileIdentifier	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileName	string	required|createOnly	normal	✅	➖	inferenceProfileName	--inference-profile-name	⚠️ **必須**（`required|createOnly`）——**書かないとデプロイできない**。⚠️ **配置は何も書かない**（docs/20 §1.8）ので、**画面から打てなければ「作ったテンプレートが必ず不正」になる**（2026-08-20 レビュー指摘）。⚠️ **シムの予測は何も変わらない**ので `➖`——**名前で速さも値段も変わらない**。⚠️ **`Topic.TopicName` と同じ形**（**必須と「効く」は別の軸**）
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	ModelSource	InferenceProfileModelSource	createOnly|writeOnly	normal	📦	➖	modelSource	--model-source	⚠️ **中身を入れる器**——**判断は子の `CopyFrom` に在る**。⚠️ **`oneOf` で枝は1つだけ**（実測）だが、**AWS が枝を増やせる形で書いてある**ので、**器のほうは中身を解釈せずに保持する**
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	ModelSource.CopyFrom	string	required	normal	✅	🔨	modelSource.copyFrom	--model-source copyFrom=...	親=ModelSource（createOnly） / ⚠️ **どのモデルを呼ぶか**——**`arn:...:foundation-model/<モデルID>`**。⚠️ **価格帯 variant（`light`/`standard`/`advanced`/`frontier`）の出どころ**で、**36のモデルIDが4つへ落ちる**（docs/60 §3.2・`MODEL_TIERS`）。⚠️ **variant は ARN から導出するシム上の近似**であって、**AWS の設定ではない**——**正本はこの ARN のまま持ち、崩さない**。⚠️ **表に無いモデルは `standard` へ落とさず `VariantNotInCatalog` で報せる**。⚠️ **親が `createOnly`** なので、**変えると作り直しになる**。段1・段4
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	Models	array<InferenceProfileModel>	readOnly	normal	📥	➖			ネスト型（1項目: ModelArn） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	Status	InferenceProfileStatus	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	Tags	array<Tag>		normal	📦	➖	tags	--tags	ネスト型（2項目: Key, Value） / **タグ**。⚠️ **他サービスと同じ扱い**——**コスト配分に使えるが、この盤面の請求は variant と量から出す**ので効かない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	Type	InferenceProfileType	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::ApplicationInferenceProfile	UpdatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	CreatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	Description	string		normal	✅	➖	description	--description	**説明文**。⚠️ **編集させる**——**📦 にすると画面から触れない**
+bedrock	AWS::Bedrock::KnowledgeBase	FailureReasons	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	KnowledgeBaseArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	KnowledgeBaseConfiguration	required	normal	✅	➖	knowledgeBaseConfiguration	--knowledge-base-configuration	ネスト型（5項目: KendraKnowledgeBaseConfiguration, ManagedKnowledgeBaseConfiguration, SqlKnowledgeBaseConfiguration, Type, VectorKnowledgeBaseConfiguration） / ⚠️ **必須**。⚠️ **Knowledge Base の中身そのもの**（**埋め込みモデル・型**）——**📦 にすると「知識を設定できるようにする」が果たせない**（docs/60 段5 の目的）。⚠️ **入れ子が深いので生 JSON のまま編集する**（docs/27 区分E）
+bedrock	AWS::Bedrock::KnowledgeBase	KnowledgeBaseId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	Name	string	required	normal	✅	➖	name	--name	⚠️ **必須**——**打てないとデプロイできない**（`InferenceProfileName` と同じ理由）。⚠️ **シムの予測は変わらない**
+bedrock	AWS::Bedrock::KnowledgeBase	RoleArn	string	required	normal	✅	➖	role	--role-arn	⚠️ **必須の IAM 参照**——**知識を読む権限**。⚠️ **権限は予測に入れない**ので `➖`（`Lambda.Role` と同じ形）
+bedrock	AWS::Bedrock::KnowledgeBase	Status	KnowledgeBaseStatus	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::KnowledgeBase	StorageConfiguration	StorageConfiguration	createOnly	normal	✅	➖	storageConfiguration	--storage-configuration	ネスト型（8項目: MongoDbAtlasConfiguration, NeptuneAnalyticsConfiguration, OpensearchManagedClusterConfiguration, OpensearchServerlessConfiguration, PineconeConfiguration, RdsConfiguration, S3VectorsConfiguration, Type） / ⚠️ **ベクトルの置き場**（OpenSearch / Pinecone / RDS …）。⚠️ **`createOnly`**（後から変えられない＝別物）。⚠️ **生 JSON のまま編集する**（区分E）
+bedrock	AWS::Bedrock::KnowledgeBase	Tags	TagsMap		normal	📦	➖	tags	--tags	**タグ**。⚠️ **他サービスと同じ扱い**——**この盤面の請求は variant と量から出す**
+bedrock	AWS::Bedrock::KnowledgeBase	UpdatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	CreatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	DataDeletionPolicy	DataDeletionPolicy		normal	✅	➖	dataDeletionPolicy	--data-deletion-policy	**消したときにベクトルをどうするか**（`RETAIN` / `DELETE`）。⚠️ **編集させる**
+bedrock	AWS::Bedrock::DataSource	DataSourceConfiguration	DataSourceConfiguration	required	normal	✅	➖	dataSourceConfiguration	--data-source-configuration	ネスト型（7項目: ConfluenceConfiguration, ManagedKnowledgeBaseConnectorConfiguration, S3Configuration, SalesforceConfiguration, SharePointConfiguration, Type, WebConfiguration） / ⚠️ **必須**。⚠️ **どこから取り込むか**（S3 / Web / Confluence …）——**生 JSON のまま編集する**（区分E）
+bedrock	AWS::Bedrock::DataSource	DataSourceId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	DataSourceStatus	DataSourceStatus	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	Description	string		normal	✅	➖	description	--description	**説明文**。⚠️ **編集させる**
+bedrock	AWS::Bedrock::DataSource	FailureReasons	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	KnowledgeBaseId	string	required|createOnly	normal	✅	➖	knowledgeBase	--knowledge-base-id	⚠️ **どの Knowledge Base に属するか**——**必須かつ `createOnly`**。⚠️ **鎖の一部**（**建物 ← Agent → KnowledgeBase → ここ**）なので、**関連リソースとして辿れる**。⚠️ **シムの予測は変わらない**
+bedrock	AWS::Bedrock::DataSource	Name	string	required	normal	✅	➖	name	--name	⚠️ **必須**——**打てないとデプロイできない**
+bedrock	AWS::Bedrock::DataSource	ServerSideEncryptionConfiguration	ServerSideEncryptionConfiguration		normal	📦	➖	serverSideEncryption	--server-side-encryption-configuration	ネスト型（1項目: KmsKeyArn） / ⚠️ **鍵の識別子を持つだけ**（**鍵そのものではない**）。⚠️ **この盤面に暗号化の概念が無い**ので保持のみ
+bedrock	AWS::Bedrock::DataSource	UpdatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::DataSource	VectorIngestionConfiguration	VectorIngestionConfiguration		has-sensitive-child	✅	➖	vectorIngestionConfiguration	--vector-ingestion-configuration	ネスト型（4項目: ChunkingConfiguration, ContextEnrichmentConfiguration, CustomTransformationConfiguration, ParsingConfiguration） / may-secretの子: .ParsingConfiguration.BedrockFoundationModelConfiguration.ParsingPrompt.ParsingPromptText（マスク・セーブ除外） / ⚠️ **どう刻んで埋め込むか**（チャンク分割・変換）——**生 JSON のまま編集する**（区分E）
+bedrock	AWS::Bedrock::Agent	ActionGroups	array<AgentActionGroup>		normal	📦	➖	actionGroups	--action-groups	ネスト型（8項目: ActionGroupExecutor, ActionGroupName, ActionGroupState, ApiSchema, Description, FunctionSchema, ParentActionGroupSignature, SkipResourceInUseCheckOnDelete） / ⚠️ **エージェントが呼べる道具**（Lambda / API スキーマ）。⚠️ **ここから Lambda への辺は作らない**——**`Agent` は建物ではなく、盤面に居ない**（docs/60 §8）
+bedrock	AWS::Bedrock::Agent	AgentArn	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	AgentCollaboration	AgentCollaboration		normal	📦	➖	agentCollaboration	--agent-collaboration	**他のエージェントと組むか**。保持のみ
+bedrock	AWS::Bedrock::Agent	AgentCollaborators	array<AgentCollaborator>		has-sensitive-child	📦	➖	agentCollaborators	--agent-collaborators	ネスト型（4項目: AgentDescriptor, CollaborationInstruction, CollaboratorName, RelayConversationHistory） / may-secretの子: [*].CollaborationInstruction（マスク・セーブ除外） / **組む相手の並び**。保持のみ
+bedrock	AWS::Bedrock::Agent	AgentId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	AgentName	string	required	normal	✅	➖	agentName	--agent-name	⚠️ **必須**——**打てないとデプロイできない**
+bedrock	AWS::Bedrock::Agent	AgentResourceRoleArn	string		normal	✅	➖	agentResourceRole	--agent-resource-role-arn	⚠️ **IAM 参照**——**権限は予測に入れない**ので `➖`（`Lambda.Role` と同じ形）
+bedrock	AWS::Bedrock::Agent	AgentStatus	AgentStatus	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	AgentVersion	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	AutoPrepare	boolean	writeOnly	normal	📦	➖	autoPrepare	--auto-prepare	⚠️ **`writeOnly`**——**デプロイ時の振る舞い**であって、実状態には出ない
+bedrock	AWS::Bedrock::Agent	CreatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	CustomOrchestration	CustomOrchestration		normal	📦	➖	customOrchestration	--custom-orchestration	ネスト型（1項目: Executor） / **独自の進行制御**。保持のみ
+bedrock	AWS::Bedrock::Agent	CustomerEncryptionKeyArn	string		normal	📦	➖	customerEncryptionKey	--customer-encryption-key-arn	⚠️ **鍵の識別子であって鍵ではない**（`KmsMasterKeyId` と同じ判断）
+bedrock	AWS::Bedrock::Agent	Description	string		normal	✅	➖	description	--description	**説明文**。⚠️ **編集させる**
+bedrock	AWS::Bedrock::Agent	FailureReasons	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	FoundationModel	FoundationModel		normal	✅	➖	foundationModel	--foundation-model	⚠️ **鎖の要**（docs/60 §5.7）——⚠️ **`application-inference-profile/` の ARN を受ける**（実測）ので、**ここで建物（推論プロファイル）と結ばれる**。⚠️ **`Agent` が無いと Knowledge Base はどの建物からも辿り着けない**。⚠️ **価格帯 variant はここからは導かない**——**建物の `ModelSource.CopyFrom` が正本**である
+bedrock	AWS::Bedrock::Agent	GuardrailConfiguration	GuardrailConfiguration		normal	📦	➖	guardrailConfiguration	--guardrail-configuration	ネスト型（2項目: GuardrailIdentifier, GuardrailVersion） / ⚠️ **ガードレールは台帳に入れていない**（docs/60 §3.3）——**参照だけ保持する**
+bedrock	AWS::Bedrock::Agent	IdleSessionTTLInSeconds	number		normal	✅	➖	idleSessionTTL	--idle-session-ttl-in-seconds	**会話を保つ秒数**。⚠️ **編集させる**——⚠️ **シムに会話の概念が無い**ので予測は変わらない
+bedrock	AWS::Bedrock::Agent	Instruction	string		may-secret	✅	➖	instruction	--instruction	⚠️ **エージェントへの指示文**（40文字以上）。⚠️ **`may-secret`**（2026-08-21 レビュー指摘で直した）——**人が自由に書く長い文**なので、**資格情報やトークンが混ざりうる**（`UserData` / Lambda の `Environment` と同じ区分・docs/17 §6.1）。⚠️ **「テンプレートに平文で書くから秘密ではない」は間違いだった**——**`UserData` も平文で書く**。⚠️ **画面ではマスクし、通常のセーブには入れない**。⚠️ **トークン量には効かない**（**量はノードの設定**・docs/60 §3.1）
+bedrock	AWS::Bedrock::Agent	KnowledgeBases	array<AgentKnowledgeBase>		normal	✅	➖	knowledgeBases	--knowledge-bases	ネスト型（3項目: Description, KnowledgeBaseId, KnowledgeBaseState） / ⚠️ **鎖のもう半分**——**`KnowledgeBaseId` で Knowledge Base を指す**。⚠️ **要素の並びなので生 JSON のまま編集する**（区分E）
+bedrock	AWS::Bedrock::Agent	MemoryConfiguration	MemoryConfiguration		normal	📦	➖	memoryConfiguration	--memory-configuration	ネスト型（3項目: EnabledMemoryTypes, SessionSummaryConfiguration, StorageDays） / **記憶の設定**。保持のみ
+bedrock	AWS::Bedrock::Agent	OrchestrationType	OrchestrationType		normal	📦	➖	orchestrationType	--orchestration-type	**進行の型**。保持のみ
+bedrock	AWS::Bedrock::Agent	PreparedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	PromptOverrideConfiguration	PromptOverrideConfiguration		has-sensitive-child	📦	➖	promptOverrideConfiguration	--prompt-override-configuration	ネスト型（2項目: OverrideLambda, PromptConfigurations） / may-secretの子: .PromptConfigurations[*].BasePromptTemplate（マスク・セーブ除外） / ⚠️ **既定のプロンプトを差し替える**。⚠️ **中身は解釈しない**——**トークン量はノードの設定**であって、ここからは導かない
+bedrock	AWS::Bedrock::Agent	RecommendedActions	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+bedrock	AWS::Bedrock::Agent	SkipResourceInUseCheckOnDelete	boolean	writeOnly	normal	📦	➖	skipResourceInUseCheckOnDelete	--skip-resource-in-use-check-on-delete	⚠️ **`writeOnly`**——**消すときの振る舞い**
+bedrock	AWS::Bedrock::Agent	Tags	TagsMap		normal	📦	➖	tags	--tags	**タグ**。他サービスと同じ扱い
+bedrock	AWS::Bedrock::Agent	TestAliasTags	TagsMap		normal	📦	➖	testAliasTags	--test-alias-tags	**テスト別名のタグ**。保持のみ
+bedrock	AWS::Bedrock::Agent	UpdatedAt	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPC	CidrBlock	string	createOnly	normal	📦	➖	cidrBlock		VPCのアドレス範囲。⚠️ **✅にしない**——**v1のシムにIPアドレスの概念が無い**。到達性は「同じVPCか」で決めており、アドレスの重なりを計算していない。実物でも性能・料金には影響しないので `sim_effect` は ➖
+vpc	AWS::EC2::VPC	CidrBlockAssociations	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPC	DefaultNetworkAcl	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPC	DefaultSecurityGroup	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPC	EnableDnsHostnames	boolean		normal	📦	➖	enableDnsHostnames		VPC内でDNSホスト名を割り当てるか。名前解決の表現がv1に無い
+vpc	AWS::EC2::VPC	EnableDnsSupport	boolean		normal	📦	➖	enableDnsSupport		VPC内のDNS解決。同上
+vpc	AWS::EC2::VPC	InstanceTenancy	string		normal	📦	🔨	defaultInstanceTenancy		**専有ホストにするか**（`default` / `dedicated`）。⚠️ **料金が変わる**ので `sim_effect` は 🔨 ——専有は割高だが、v1の料金モデルに占有の軸が無い
+vpc	AWS::EC2::VPC	Ipv4IpamPoolId	string	createOnly|writeOnly	normal	📦	➖	ipv4IpamPoolId		IPAMプールからCIDRを自動割当。アドレス管理の表現がv1に無い
+vpc	AWS::EC2::VPC	Ipv4NetmaskLength	integer	createOnly|writeOnly	normal	📦	➖	ipv4NetmaskLength		IPAM割当時のマスク長。同上
+vpc	AWS::EC2::VPC	Ipv6CidrBlocks	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPC	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKはL2に専用propsが無く `Tags.of(...)` を使う
+vpc	AWS::EC2::VPC	VpcEncryptionControl	VpcEncryptionControl	createOnly	normal	📦	➖			ネスト型（14項目: EgressOnlyInternetGatewayExclusion, ElasticFileSystemExclusion, InternetGatewayExclusion, LambdaExclusion, Mode, NatGatewayExclusion, ResourceExclusions, State …他6件） / VPC内通信の暗号化制御。⚠️ **保持だけする**——暗号化の有無を表す概念がv1に無く、落とすと往復で消える（docs/17 §4）
+vpc	AWS::EC2::VPC	VpcId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Subnet	AssignIpv6AddressOnCreation	boolean		normal	📦	➖	assignIpv6AddressOnCreation		IPv6アドレスの自動割当。IPの概念が無い
+vpc	AWS::EC2::Subnet	AvailabilityZone	string	createOnly	normal	📦	➖	availabilityZone		⚠️ **AZをどう出すかは未決**（docs/28 §8）。層に入れると VPC ⊃ AZ ⊃ Subnet の3段になる。v1は**Subnetに字で書く**想定なので、保持まで
+vpc	AWS::EC2::Subnet	AvailabilityZoneId	string	createOnly	normal	📦	➖	availabilityZoneId		AZのID表記（`apne1-az1`）。⚠️ **`AvailabilityZone` と同じものを別の綴りで指す**——どちらも来るので両方保持する
+vpc	AWS::EC2::Subnet	BlockPublicAccessStates	object	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Subnet	CidrBlock	string	createOnly	normal	📦	➖	cidrBlock		サブネットのアドレス範囲。VPCの `CidrBlock` と同じ理由で📦（IPの概念が無い）
+vpc	AWS::EC2::Subnet	EnableDns64	boolean		normal	📦	➖	enableDns64		IPv6専用サブネットからIPv4へ出るためのDNS変換。同上
+vpc	AWS::EC2::Subnet	EnableLniAtDeviceIndex	integer	writeOnly	normal	📦	➖			Outpost のローカルネットワークインタフェース。v1にOutpostの表現が無い
+vpc	AWS::EC2::Subnet	Ipv4IpamPoolId	string	createOnly|writeOnly	normal	📦	➖			IPAMプールからIPv4 CIDRを自動割当。同上
+vpc	AWS::EC2::Subnet	Ipv4NetmaskLength	integer	createOnly|writeOnly	normal	📦	➖			IPAM割当時のIPv4マスク長。同上
+vpc	AWS::EC2::Subnet	Ipv6CidrBlock	string		normal	📦	➖	ipv6CidrBlock		IPv6のアドレス範囲。IPの概念が無い
+vpc	AWS::EC2::Subnet	Ipv6CidrBlocks	array<string>	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Subnet	Ipv6IpamPoolId	string	createOnly|writeOnly	normal	📦	➖			IPAMプールからIPv6 CIDRを自動割当。同上
+vpc	AWS::EC2::Subnet	Ipv6Native	boolean	createOnly	normal	📦	➖	ipv6Native		IPv6専用サブネットにするか。同上
+vpc	AWS::EC2::Subnet	Ipv6NetmaskLength	integer	createOnly|writeOnly	normal	📦	➖			IPAM割当時のIPv6マスク長。同上
+vpc	AWS::EC2::Subnet	MapPublicIpOnLaunch	boolean		normal	✅	🔨	mapPublicIpOnLaunch		⚠️ **publicサブネットかどうかの手掛かり**（docs/28 §3.2）。厳密にはルート表の行き先で決まるが、**この旗が立っていれば公開前提**として描く。⚠️ **これだけでpublicと断定しない**——`Route.GatewayId` と併せて判断する
+vpc	AWS::EC2::Subnet	NetworkAclAssociationId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Subnet	OutpostArn	string	createOnly	normal	📦	➖			Outpost上のサブネット。v1にOutpostの表現が無い
+vpc	AWS::EC2::Subnet	PrivateDnsNameOptionsOnLaunch	object		normal	📦	➖			起動するインスタンスのDNS名の付け方。名前解決の表現がv1に無い
+vpc	AWS::EC2::Subnet	SubnetId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Subnet	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）。CDKは `Tags.of(...)`
+vpc	AWS::EC2::Subnet	VpcId	string	required|createOnly	normal	✅	🔨	vpc		⚠️ **どのVPCに属するか**——**盤面の入れ子がこれで決まる**（docs/28 §2.1）。Subnetの囲いをVPCの囲いの中に描く根拠であり、到達判定（§3.2 段3）が読む
+vpc	AWS::EC2::RouteTable	RouteTableId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::RouteTable	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+vpc	AWS::EC2::RouteTable	VpcId	string	required|createOnly	normal	✅	🔨	vpc		⚠️ **RouteTable は VPC に属する**（Subnetではない・docs/28 §2.3）。Subnet との結び付きは `SubnetRouteTableAssociation` という別リソースで、**1つのRouteTableが複数Subnetに関連しうる**。ここを取り違えると1対多を1対1へ潰す
+vpc	AWS::EC2::SubnetRouteTableAssociation	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::SubnetRouteTableAssociation	RouteTableId	string	required|createOnly	normal	✅	🔨	routeTable		⚠️ **この型が「RouteTable ↔ Subnet」の関係そのもの**である（docs/28 §2.3）。囲いの近くに「このSubnetに関連しているRouteTable」を出す根拠がここ
+vpc	AWS::EC2::SubnetRouteTableAssociation	SubnetId	string	required|createOnly	normal	✅	🔨	subnet		同上（関係の片側）。**参照から導出する**ので、v1では作らず読むだけ
+vpc	AWS::EC2::Route	CarrierGatewayId	string		normal	📦	➖	carrierGateway		Wavelength（通信事業者網）向け。v1の対象外
+vpc	AWS::EC2::Route	CidrBlock	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::Route	CoreNetworkArn	string		normal	📦	➖	coreNetworkArn		Cloud WAN のコアネットワーク。同上
+vpc	AWS::EC2::Route	DestinationCidrBlock	string	createOnly	normal	📦	➖	destinationCidrBlock		⚠️ **`0.0.0.0/0` かどうかだけは公開判定で見る**が、アドレス範囲としての意味（重なり・経路長）はv1に無いので📦
+vpc	AWS::EC2::Route	DestinationIpv6CidrBlock	string	createOnly	normal	📦	➖	destinationIpv6CidrBlock		IPv6側の行き先範囲。IPの概念が無い
+vpc	AWS::EC2::Route	DestinationPrefixListId	string	createOnly	normal	📦	➖	destinationPrefixListId		AWSサービスのIP範囲をまとめた一覧を宛先にする。同上
+vpc	AWS::EC2::Route	EgressOnlyInternetGatewayId	string		normal	📦	➖	egressOnlyInternetGateway		IPv6の外向き専用ゲートウェイ。**v1の公開判定には使わない**（IPv6の表現が無い）
+vpc	AWS::EC2::Route	GatewayId	string		normal	✅	🔨	gateway		⚠️ **公開判定の要**（docs/28 §3.2）——`0.0.0.0/0` の行き先がIGWなら**publicサブネット**。`Subnet.MapPublicIpOnLaunch` だけでは断定できないので、こちらと併せて読む
+vpc	AWS::EC2::Route	InstanceId	string		normal	📦	➖	instanceId		NATインスタンス等へルーティングする古い形。**NAT Gatewayを対象にしたので使わない**
+vpc	AWS::EC2::Route	LocalGatewayId	string		normal	📦	➖	localGatewayId		Outpost のローカルゲートウェイ。同上
+vpc	AWS::EC2::Route	NatGatewayId	string		normal	✅	🔨	natGateway		⚠️ **公開判定の要**——`0.0.0.0/0` の行き先がNATなら**privateサブネットの外向き**。IGW行きと区別できないと、privateをpublicと読み違える
+vpc	AWS::EC2::Route	NetworkInterfaceId	string		normal	📦	➖	networkInterfaceId		ENIへ直接ルーティング。v1にENIの表現が無い
+vpc	AWS::EC2::Route	OdbNetworkArn	string		normal	📦	➖			Oracle Database@AWS 向けネットワーク。同上
+vpc	AWS::EC2::Route	RouteTableId	string	required|createOnly	normal	✅	🔨	routeTable		⚠️ **Route は RouteTable に属する**（Subnetでも VPCでもない・docs/28 §2.3）
+vpc	AWS::EC2::Route	TransitGatewayId	string		normal	📦	➖	transitGateway		⚠️ **後段の対象**（docs/28 §5）——VPC間・オンプレ接続はv1で実装しないと決めた
+vpc	AWS::EC2::Route	VpcEndpointId	string		normal	📦	➖	vpcEndpoint		VPCエンドポイント（PrivateLink）。docs/14 §2.5 の後段対象
+vpc	AWS::EC2::Route	VpcPeeringConnectionId	string		normal	📦	➖	vpcPeeringConnection		⚠️ **後段の対象**（docs/28 §5）——VPC間は「境界の上に門を描く」と決めたが実装しない
+vpc	AWS::EC2::InternetGateway	InternetGatewayId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::InternetGateway	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+vpc	AWS::EC2::VPCGatewayAttachment	AttachmentType	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::VPCGatewayAttachment	InternetGatewayId	string		normal	✅	🔨	internetGateway		同上（関係の片側）。⚠️ **公開判定の前提**——`0.0.0.0/0` の `Route` がこのIGWを指していて初めて publicサブネットと言える（docs/35 §6.2）
+vpc	AWS::EC2::VPCGatewayAttachment	VpcId	string	required|createOnly	normal	✅	🔨	vpc		⚠️ **この型が「VPC ↔ IGW」の関係そのもの**である。IGW側に `VpcId` が無いので、**ここを落とすとIGWがどのVPCの物か言えなくなる**
+vpc	AWS::EC2::VPCGatewayAttachment	VpnGatewayId	string		normal	📦	➖	vpnGateway		オンプレ接続用の仮想プライベートゲートウェイ。⚠️ **後段の対象**（docs/28 §5）——`Route.TransitGatewayId` と同じ理由でv1では実装しない
+vpc	AWS::EC2::NatGateway	AllocationId	string	createOnly	normal	📦	➖	allocationId		public NATに付けるElastic IP。⚠️ **EIP自体もv1に無い**（`AWS::EC2::EIP` は対象外）
+vpc	AWS::EC2::NatGateway	AutoProvisionZones	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::NatGateway	AutoScalingIps	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::NatGateway	AvailabilityMode	string	createOnly	normal	📦	🔨			AZ冗長の持ち方。⚠️ **可用性は料金と障害挙動に効く**ので `sim_effect` は 🔨 だが、v1のシムにAZ障害の表現が無い
+vpc	AWS::EC2::NatGateway	AvailabilityZoneAddresses	array<AvailabilityZoneAddress>		normal	📦	➖			ネスト型（3項目: AllocationIds, AvailabilityZone, AvailabilityZoneId） / AZごとのアドレス割当。IPの概念が無い
+vpc	AWS::EC2::NatGateway	ConnectivityType	string	createOnly	normal	✅	🔨	connectivityType		⚠️ **`public` か `private` か**——publicなら外向き（IGW経由）、privateならVPC内だけ。**課金も挙動も変わる**ので、建物として描くときに見せる必要がある
+vpc	AWS::EC2::NatGateway	EniId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::NatGateway	MaxDrainDurationSeconds	integer	writeOnly	normal	📦	➖	maxDrainDurationSeconds		削除時に既存接続を待つ秒数。**接続の寿命という概念がv1に無い**
+vpc	AWS::EC2::NatGateway	NatGatewayId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::NatGateway	PrivateIpAddress	string	createOnly	normal	📦	➖	privateIpAddress		private NATのアドレス。IPの概念が無い
+vpc	AWS::EC2::NatGateway	RouteTableId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::NatGateway	SecondaryAllocationIds	array<string>		normal	📦	➖	secondaryAllocationIds		追加のElastic IP。⚠️ **ポート枯渇を避けるための設定**だが、ポートの概念が盤面に無い（docs/28 §3.3 と同じ理由）
+vpc	AWS::EC2::NatGateway	SecondaryPrivateIpAddressCount	integer		normal	📦	➖			追加のプライベートアドレス数。同上
+vpc	AWS::EC2::NatGateway	SecondaryPrivateIpAddresses	array<string>		normal	📦	➖			追加のプライベートアドレス。同上
+vpc	AWS::EC2::NatGateway	SubnetId	string	createOnly	normal	✅	🔨	subnet		⚠️ **どのSubnetに置くか**——**建物として描く位置がこれで決まる**（docs/28 §2.3.1）。NATは**単一の `SubnetId`** を持つので、囲いをまたいで動かせる側に入る（§4.2.1）
+vpc	AWS::EC2::NatGateway	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+vpc	AWS::EC2::NatGateway	VpcId	string	createOnly	normal	📦	➖			⚠️ **`SubnetId` から辿れる**（Subnet が VpcId を持つ）ので、囲いの入れ子には使わない。取り込んだ値は落とさず保持する
+vpc	AWS::EC2::SecurityGroup	GroupDescription	string	required|createOnly	normal	📦	➖	description		**必須**の説明文。実物でも性能・料金に影響しない
+vpc	AWS::EC2::SecurityGroup	GroupId	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::SecurityGroup	GroupName	string	createOnly	normal	📦	➖	securityGroupName		SGの名前。同上
+vpc	AWS::EC2::SecurityGroup	Id	string	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+vpc	AWS::EC2::SecurityGroup	SecurityGroupEgress	array<Egress>		normal	📦	🔨			ネスト型（8項目: CidrIp, CidrIpv6, Description, DestinationPrefixListId, DestinationSecurityGroupId, FromPort, IpProtocol, ToPort） / 同上（外向き）。⚠️ **既定で全許可**なので、書かれていないことが「閉じている」を意味しない
+vpc	AWS::EC2::SecurityGroup	SecurityGroupIngress	array<Ingress>		normal	📦	🔨			ネスト型（10項目: CidrIp, CidrIpv6, Description, FromPort, IpProtocol, SourcePrefixListId, SourceSecurityGroupId, SourceSecurityGroupName …他2件） / ⚠️ **到達判定には使わない**（docs/28 §3.3）——「どのポートを誰に開けるか」であり、**ポートという概念が盤面にまだ無い**。無い概念の上に判定を作ると、**画面に出せない理由で線が引けなくなる**。ポートを扱うと決めた時点で✅へ昇格する
+vpc	AWS::EC2::SecurityGroup	Tags	array<Tag>		normal	✅	🔨			ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+vpc	AWS::EC2::SecurityGroup	VpcId	string	createOnly	normal	✅	🔨	vpc		⚠️ **どのVPCのSGか**。SGは**建物に付く設定**（docs/28 §2.3）なので囲いにはしないが、VPCをまたいで付けられないことは正本から読める必要がある
+elasticache	AWS::ElastiCache::CacheCluster	AZMode	string		normal	📦	➖	azMode	--az-mode	単一AZか複数AZか。**可用性はモデル化していない**
+elasticache	AWS::ElastiCache::CacheCluster	AutoMinorVersionUpgrade	boolean		normal	📦	➖		--auto-minor-version-upgrade	**定常の性能・料金に影響しない**
+elasticache	AWS::ElastiCache::CacheCluster	CacheNodeType	string	required	normal	✅	✅	cacheNodeType	--cache-node-type	**variant の出どころ**（`cache.t3.micro` 等）。容量と時間単価がここで決まる。**`capacity_rps` は公開されていない**ので、ゲーム側のモデリング判断である（docs/16 §2）
+elasticache	AWS::ElastiCache::CacheCluster	CacheParameterGroupName	string		normal	📦	➖	parameterGroup	--cache-parameter-group-name	**maxmemory-policy 等の調律**。**hit率へ効くはずだが、モデルに入力が無い**
+elasticache	AWS::ElastiCache::CacheCluster	CacheSecurityGroupNames	array<string>	writeOnly|deprecated	normal	📦	➖		--cache-security-group-names	**EC2-Classic 時代の SG**。実質使われないが**往復で落とさない**
+elasticache	AWS::ElastiCache::CacheCluster	CacheSubnetGroupName	string	createOnly	normal	📦	➖		--cache-subnet-group-name	**どの Subnet 群に置くか**。⚠️ **`enclosure::subnet_of` は見ない**——RDS の `DBSubnetGroupName` と同じく**単一の `SubnetId` では表せない**（docs/46 §7）
+elasticache	AWS::ElastiCache::CacheCluster	ClusterName	string	createOnly	normal	📦	➖	clusterName	--cache-cluster-id	識別子。**盤面の建物名には使わない**（論理IDが正本）
+elasticache	AWS::ElastiCache::CacheCluster	ConfigurationEndpoint	Endpoint	readOnly	normal	📥	➖			ネスト型（2項目: Address, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::CacheCluster	Engine	string	required|createOnly	normal	✅	🔨	engine	--engine	**Redis / Memcached**。**variant の名前に出る**。**hit率の既定を変えるものではない**——hit率は TTL とアクセスパターンで決まる結果。⚠️ **まだ効かない**——variant は `CacheNodeType` だけで決まる
+elasticache	AWS::ElastiCache::CacheCluster	EngineVersion	string		normal	📦	➖	engineVersion	--engine-version	**性能差はモデル化していない**——同じ `CacheNodeType` なら同じ容量として扱う
+elasticache	AWS::ElastiCache::CacheCluster	IpDiscovery	string		normal	📦	➖		--ip-discovery	IPv4/IPv6 の探索。**アドレス体系はモデル化していない**
+elasticache	AWS::ElastiCache::CacheCluster	LogDeliveryConfigurations	array<LogDeliveryConfigurationRequest>		normal	📦	➖		--log-delivery-configurations	ネスト型（4項目: DestinationDetails, DestinationType, LogFormat, LogType） / **ログ配信の料金・負荷はモデル化していない**
+elasticache	AWS::ElastiCache::CacheCluster	NetworkType	string	createOnly	normal	📦	➖		--network-type	同上
+elasticache	AWS::ElastiCache::CacheCluster	NotificationTopicArn	string		normal	📦	➖	notificationTopicArn	--notification-topic-arn	**イベント通知の宛先**（SNS）。⚠️ **SNS はカタログに無い**——docs/14 順位10 の次の段
+elasticache	AWS::ElastiCache::CacheCluster	NumCacheNodes	integer	required	normal	✅	🔨	numCacheNodes	--num-cache-nodes	**台数**。`CacheNodeType` と掛けて容量になる。**Memcached は複数ノード、Redis は 1 固定**（実物の制約）。⚠️ **まだ効かない**——`capacity_rps` は**1ノードぶん**で、台数を掛ける経路が無い
+elasticache	AWS::ElastiCache::CacheCluster	Port	integer	createOnly	normal	📦	➖	port	--port	**接続先の port**。**シムは port を見ない**（docs/25 §4——論理ラベルであって疎通判定はしない）
+elasticache	AWS::ElastiCache::CacheCluster	PreferredAvailabilityZone	string	writeOnly	normal	📦	➖		--preferred-availability-zone	**AZ はモデル化していない**（リージョンまで）
+elasticache	AWS::ElastiCache::CacheCluster	PreferredAvailabilityZones	array<string>		normal	📦	➖		--preferred-availability-zones	同上（複数指定）
+elasticache	AWS::ElastiCache::CacheCluster	PreferredMaintenanceWindow	string		normal	📦	➖		--preferred-maintenance-window	保守時間帯。**シムに時刻の概念はあるが、保守は起きない**
+elasticache	AWS::ElastiCache::CacheCluster	RedisEndpoint	Endpoint	readOnly	normal	📥	➖			ネスト型（2項目: Address, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::CacheCluster	SnapshotArns	array<string>	createOnly|writeOnly	normal	📦	➖	snapshotArns	--snapshot-arns	復元元。**初期状態はモデル化していない**
+elasticache	AWS::ElastiCache::CacheCluster	SnapshotName	string	createOnly|writeOnly	normal	📦	➖	snapshotName	--snapshot-name	同上
+elasticache	AWS::ElastiCache::CacheCluster	SnapshotRetentionLimit	integer		normal	📦	➖	snapshotRetentionLimit	--snapshot-retention-limit	**保存料金はモデル化していない**（ノード時間課金のみ）
+elasticache	AWS::ElastiCache::CacheCluster	SnapshotWindow	string		normal	📦	➖	snapshotWindow	--snapshot-window	同上
+elasticache	AWS::ElastiCache::CacheCluster	Tags	array<Tag>		normal	📦	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+elasticache	AWS::ElastiCache::CacheCluster	TransitEncryptionEnabled	boolean		normal	📦	➖	transitEncryption	--transit-encryption-enabled	**暗号化のCPU負荷はモデル化していない**
+elasticache	AWS::ElastiCache::CacheCluster	VpcSecurityGroupIds	array<string>		normal	📦	➖	securityGroups	--security-group-ids	**SG は門（`gate_open`）で近似**しており、個別の SG は照合しない（docs/28）
+elasticache	AWS::ElastiCache::ReplicationGroup	AtRestEncryptionEnabled	boolean	createOnly	normal	📦	➖	atRestEncryption	--at-rest-encryption-enabled	**保存時暗号化**。**性能差はモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	AuthToken	string	writeOnly	secret	➖	➖		--auth-token	**Redis AUTH のパスワード本文**。**持たない**——秘密は器ごと置かない（docs/17 §6.1）
+elasticache	AWS::ElastiCache::ReplicationGroup	AutoMinorVersionUpgrade	boolean		normal	📦	➖		--auto-minor-version-upgrade	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	AutomaticFailoverEnabled	boolean		normal	📦	➖		--automatic-failover-enabled	**フェイルオーバーはモデル化していない**（可用性の題材になったら✅の候補）
+elasticache	AWS::ElastiCache::ReplicationGroup	CacheNodeType	string		normal	✅	🔨	cacheNodeType	--cache-node-type	**同上**（`CacheCluster` と同じ variant の出どころ）。⚠️ **まだ効かない**——`ReplicationGroup` は**主リソースではない**（`iac_core::relation`）ので、**建物にならず variant も引かれない**
+elasticache	AWS::ElastiCache::ReplicationGroup	CacheParameterGroupName	string	writeOnly	normal	📦	➖	parameterGroup	--cache-parameter-group-name	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	CacheSecurityGroupNames	array<string>	writeOnly|deprecated	normal	📦	➖		--cache-security-group-names	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	CacheSubnetGroupName	string	createOnly|writeOnly	normal	📦	➖		--cache-subnet-group-name	**同 CacheCluster**——⚠️ **囲いの所属には効かない**
+elasticache	AWS::ElastiCache::ReplicationGroup	ClusterMode	string		normal	📦	➖		--cluster-mode	**シャーディングの有無**。台数は `NumNodeGroups`×`ReplicasPerNodeGroup` で読む
+elasticache	AWS::ElastiCache::ReplicationGroup	ConfigurationEndPoint	Endpoint	readOnly	normal	📥	➖			ネスト型（2項目: Address, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::ReplicationGroup	DataTieringEnabled	boolean	createOnly	normal	📦	➖		--data-tiering-enabled	**SSD への階層化**。**容量モデルに階層は無い**
+elasticache	AWS::ElastiCache::ReplicationGroup	Durability	enum(default,async,sync,disabled)		normal	📦	➖		--durability	**永続性の宣言**。**シムは失われないものとして扱う**
+elasticache	AWS::ElastiCache::ReplicationGroup	EffectiveDurability	enum(async,sync,disabled)	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::ReplicationGroup	Engine	string		normal	✅	🔨	engine	--engine	**Redis のみ**（`ReplicationGroup` は Memcached を取らない）。⚠️ **まだ効かない**（同上）
+elasticache	AWS::ElastiCache::ReplicationGroup	EngineVersion	string	writeOnly	normal	📦	➖	engineVersion	--engine-version	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	GlobalReplicationGroupId	string	createOnly	normal	📦	➖		--global-replication-group-id	**リージョン間レプリケーション**。**跨ぎはモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	IpDiscovery	string		normal	📦	➖		--ip-discovery	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	KmsKeyId	string	createOnly|writeOnly	normal	📦	➖	kmsKey	--kms-key-id	**鍵の参照**（本文ではない）。KMS はカタログに無い
+elasticache	AWS::ElastiCache::ReplicationGroup	LogDeliveryConfigurations	array<LogDeliveryConfigurationRequest>		normal	📦	➖		--log-delivery-configurations	ネスト型（4項目: DestinationDetails, DestinationType, LogFormat, LogType） / 同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	MultiAZEnabled	boolean		normal	📦	➖	multiAz	--multi-az-enabled	同上
+elasticache	AWS::ElastiCache::ReplicationGroup	NetworkType	string	createOnly	normal	📦	➖		--network-type	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	array<NodeGroupConfiguration>	writeOnly	normal	📦	➖		--node-group-configuration	ネスト型（5項目: NodeGroupId, PrimaryAvailabilityZone, ReplicaAvailabilityZones, ReplicaCount, Slots） / **シャードごとの細かい配置**。**AZ もスロット範囲もモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	NotificationTopicArn	string	writeOnly	normal	📦	➖	notificationTopicArn	--notification-topic-arn	同 CacheCluster（**SNS はまだ無い**）
+elasticache	AWS::ElastiCache::ReplicationGroup	NumCacheClusters	integer		normal	✅	🔨	numCacheClusters	--num-cache-clusters	**プライマリ＋レプリカの合計台数**。`ReplicasPerNodeGroup` と**同時には指定しない**（実物の制約）ので、**読めたほうを使う**。⚠️ **まだ効かない**——台数の経路が無く、`ReplicationGroup` は主リソースでもない
+elasticache	AWS::ElastiCache::ReplicationGroup	NumNodeGroups	integer	writeOnly	normal	✅	🔨	numNodeGroups	--num-node-groups	**シャード数**（クラスタモード）。`ReplicasPerNodeGroup` と掛けて台数になる。⚠️ **まだ効かない**（同上）
+elasticache	AWS::ElastiCache::ReplicationGroup	Port	integer	createOnly	normal	📦	➖	port	--port	同上
+elasticache	AWS::ElastiCache::ReplicationGroup	PreferredCacheClusterAZs	array<string>	createOnly|writeOnly	normal	📦	➖		--preferred-cache-cluster-azs	**AZ はモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	PreferredMaintenanceWindow	string	writeOnly	normal	📦	➖		--preferred-maintenance-window	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	PrimaryClusterId	string	writeOnly	normal	📦	➖		--primary-cluster-id	既存クラスタからの昇格。**取り込み時の関係はモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	PrimaryEndPoint	Endpoint	readOnly	normal	📥	➖			ネスト型（2項目: Address, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::ReplicationGroup	ReadEndPoint	object	readOnly	normal	📥	➖			出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::ReplicationGroup	ReaderEndPoint	Endpoint	readOnly	normal	📥	➖			ネスト型（2項目: Address, Port） / 出力値（設定できない）。実状態のimportでは保持し、exportには出さない
+elasticache	AWS::ElastiCache::ReplicationGroup	ReplicasPerNodeGroup	integer		normal	✅	🔨	replicasPerNodeGroup	--replicas-per-node-group	**シャードあたりのレプリカ数**。`NumNodeGroups` と掛けて台数になる。⚠️ **まだ効かない**（同上）
+elasticache	AWS::ElastiCache::ReplicationGroup	ReplicationGroupDescription	string	required	normal	📦	➖		--replication-group-description	**必須だが説明文**。シムに効かない
+elasticache	AWS::ElastiCache::ReplicationGroup	ReplicationGroupId	string	createOnly	normal	📦	➖	replicationGroupId	--replication-group-id	識別子。**論理IDが正本**
+elasticache	AWS::ElastiCache::ReplicationGroup	SecurityGroupIds	array<string>	writeOnly	normal	📦	➖	securityGroups	--security-group-ids	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	SnapshotArns	array<string>	createOnly|writeOnly	normal	📦	➖	snapshotArns	--snapshot-arns	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	SnapshotName	string	createOnly|writeOnly	normal	📦	➖	snapshotName	--snapshot-name	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	SnapshotRetentionLimit	integer		normal	📦	➖	snapshotRetentionLimit	--snapshot-retention-limit	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	SnapshotWindow	string		normal	📦	➖	snapshotWindow	--snapshot-window	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	SnapshottingClusterId	string		normal	📦	➖		--snapshotting-cluster-id	**スナップショットはモデル化していない**
+elasticache	AWS::ElastiCache::ReplicationGroup	Tags	array<Tag>		normal	📦	🔨		--tags	ネスト型（2項目: Key, Value） / **コスト配分タグ**（docs/15）
+elasticache	AWS::ElastiCache::ReplicationGroup	TransitEncryptionEnabled	boolean		normal	📦	➖	transitEncryption	--transit-encryption-enabled	同 CacheCluster
+elasticache	AWS::ElastiCache::ReplicationGroup	TransitEncryptionMode	string		normal	📦	➖		--transit-encryption-mode	同上
+elasticache	AWS::ElastiCache::ReplicationGroup	UserGroupIds	array<string>		normal	📦	➖	userGroupIds	--user-group-ids	**Redis ACL**。**権限はモデル化していない**

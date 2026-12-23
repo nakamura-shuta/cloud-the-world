@@ -1,0 +1,916 @@
+// サービスカタログ: 性能・料金・表示名のデータ定義。
+// 同Roleのサービス/インスタンスタイプ追加はこのファイルの編集だけで可能。
+//
+// **料金は実額（AWS Pricing API・東京リージョン・オンデマンド）**（2026-07-30 ★優先-2で移行）。
+// - **1課金明細=1 PricingComponent**（同じメーターでも別ディメンションなら別明細。
+//   例: Fargateは vCPU時間 と メモリGB時間 でどちらも UptimeHours だが2明細に分ける）。
+//   旧 cost_per_hour_usd / cost_per_1k_req_usd との併存は禁止（ロード時エラー）
+// - fidelity: Exact=実課金ディメンションに1:1 / Approximate=シムが計測量を持たないための近似（note必須）
+// - source_ref は出典エントリの安定ID。実URL・取得日時・全filters・SKU・rate code は
+//   assets/catalog-provenance.md の同ID見出しにある（サービスごとの「実額/近似/延期/v1除外」の分類も同ファイル §3）
+// - **capacity_rps と base_latency_ms は実額ではなく近似**（公称値が存在せずワークロード依存のため。docs/06 設計原則6）
+Catalog(
+    as_of: "2026-07-30",
+    sources: [
+        "https://aws.amazon.com/elasticloadbalancing/pricing/",
+        "https://aws.amazon.com/ec2/pricing/on-demand/",
+        "https://aws.amazon.com/autoscaling/pricing/",
+        "https://aws.amazon.com/fargate/pricing/",
+        "https://aws.amazon.com/lambda/pricing/",
+        "https://aws.amazon.com/sqs/pricing/",
+        "https://aws.amazon.com/s3/pricing/",
+        "https://aws.amazon.com/cloudfront/pricing/pay-as-you-go/",
+        "https://aws.amazon.com/rds/postgresql/pricing/",
+    ],
+    // リージョン（docs/07 §10）。**片道**レイテンシ・料金係数を持つ。
+    //
+    // inter_latency_ms は**大圏距離からの導出値**（近似）: 片道 = 距離km ÷ 204 km/ms × 1.6。
+    //   204 km/ms = 光速 ÷ 屈折率1.47（光ファイバ中の伝搬速度）／ ×1.6 = 実経路の迂回とスイッチング分。
+    //   往復に直すと 東京-バージニア≈172ms で実測の体感（150〜170ms）と整合する。
+    //   個別リージョン間の実測値が手に入れば置き換え可（price_factorと同じ扱い）。
+    // price_factor は **EC2 t3.micro の実額比**（東京基準）で、憶測ではなく実測から導いた値:
+    //   東京 $0.0136 / バージニア $0.0104 / フランクフルト $0.0120 → 1.0 / 0.7647 / 0.8824
+    regions: [
+        Region(
+            id: "ap-northeast-1", name: "東京", country_code: "JP",
+            inter_latency_ms: {"us-east-1": 86.0, "eu-central-1": 73.0},
+            price_factor: 1.0,
+        ),
+        Region(
+            id: "us-east-1", name: "バージニア", country_code: "US",
+            inter_latency_ms: {"ap-northeast-1": 86.0, "eu-central-1": 52.0},
+            price_factor: 0.7647,
+        ),
+        Region(
+            id: "eu-central-1", name: "フランクフルト", country_code: "DE",
+            inter_latency_ms: {"ap-northeast-1": 73.0, "us-east-1": 52.0},
+            price_factor: 0.8824,
+        ),
+    ],
+    services: [
+        ServiceDef(
+            id: "alb",
+            name: "Application Load Balancer",
+            role: LoadBalancer,
+            accepts_traffic: true,
+            default_variant: "default",
+            variants: [
+                Variant(id: "default", capacity_rps: 1000.0, base_latency_ms: 2.0, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0243, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-alb-default-uptime"),
+                    ),
+                    // LCUは「新規接続25/s・アクティブ接続3,000/min・処理バイト1GB/h・ルール評価1,000/s」の
+                    // 最大値で課金される。v1のシムはリクエスト量しか持たないので新規接続の次元だけで近似する
+                    PricingComponent(
+                        component_id: "lcu", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.008, quantity_per_rate: 90000.0,
+                        fidelity: Approximate,
+                        note: "LCU($0.008/LCU時間)を新規接続次元のみで近似: 1 LCU時間 = 25接続/秒 × 3600秒 = 90,000リクエスト。1リクエスト=1新規接続と仮定するためkeep-alive分だけ実際より高く出る。処理バイト次元はDα0-4のネット軸で再検討",
+                        unit_label: "LCU時間(≈90,000リクエスト)",
+                        source_ref: Some("catalog-provenance.md#aws-alb-default-lcu"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "ec2",
+            name: "Amazon EC2",
+            role: Compute,
+            default_variant: "t3.micro",
+            variants: [
+                Variant(id: "t3.micro", capacity_rps: 100.0, base_latency_ms: 20.0, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0136, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3micro-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定（静的配信のCloudFrontより小さい）。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3micro-transfer-out"),
+                    ),
+                ]),
+                // 大きいタイプはビルも大きく表示される（scale。専用画像 sprites/ec2_t3.small.png があればそちらを優先）
+                Variant(id: "t3.small", capacity_rps: 220.0, base_latency_ms: 18.0, scale: 1.3, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0272, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3small-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定（静的配信のCloudFrontより小さい）。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3small-transfer-out"),
+                    ),
+                ]),
+                // ここから3件は 2026-08-05 追加（シムが再現できる型を5種類へ）。
+                // **料金だけが実額**で、`capacity_rps` / `base_latency_ms` は**モデリング判断**——
+                // AWSは `capacity_rps` に相当する値を公開していないので**実測ではない**。
+                // 根拠にできるのは vCPU/メモリの差と「**t3はバースト、m5/c5は持続性能**」の2つだけ。
+                // ⚠️ **CPUクレジットの枯渇はモデル化していない**——t3の持続性能は本来クレジット次第で、
+                // 本作のt3系は「クレジットが尽きない」前提の値になっている。
+                // `scale` は**時間額の並び**（大きい＝高い型ほど大きく見える）。専用画像は無いので共通画像を拡大する
+                Variant(id: "t3.medium", capacity_rps: 400.0, base_latency_ms: 16.0, scale: 1.5, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0544, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3medium-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定（静的配信のCloudFrontより小さい）。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-t3medium-transfer-out"),
+                    ),
+                ]),
+                // **コンピュート最適化**（2 vCPU / 4 GiB）。同じvCPU/メモリのt3.mediumより
+                // 速く・低レイテンシにしてあるのは**そのためのファミリー**だからで、実測値ではない
+                Variant(id: "c5.large", capacity_rps: 700.0, base_latency_ms: 12.0, scale: 1.7, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.107, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-c5large-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定（静的配信のCloudFrontより小さい）。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-c5large-transfer-out"),
+                    ),
+                ]),
+                // **汎用**（2 vCPU / 8 GiB）。メモリがc5.largeの倍あるぶん汎用寄りで、
+                // 捌ける量はc5.largeの少し下に置いた（持続性能という点ではt3系より上）
+                Variant(id: "m5.large", capacity_rps: 650.0, base_latency_ms: 14.0, scale: 1.9, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.124, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-m5large-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定（静的配信のCloudFrontより小さい）。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-ec2-m5large-transfer-out"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "asg",
+            name: "EC2 Auto Scaling",
+            role: Compute,
+            default_variant: "t3.micro-x1..6",
+            variants: [
+                // 1ユニット=t3.micro相当。毎分±1台のスケール（ラグあり）
+                // **Auto Scaling自体は無料**（公式明記）なので単価はEC2 t3.microと同額
+                Variant(id: "t3.micro-x1..6", capacity_rps: 100.0, base_latency_ms: 20.0,
+                        elastic: Some(Elastic(min_units: 1, max_units: 6, target_util: 0.7)),
+                        pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0136, quantity_per_rate: 1.0,
+                        unit_label: "時間/ユニット",
+                        source_ref: Some("catalog-provenance.md#aws-asg-t3micro-x16-uptime"),
+                    ),
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定。**EC2と同一の扱いにしてある**——同じRole(Compute)で同じようにレスポンスを返すのに片方だけ転送料が無いと、ミッションの選択肢比較（M5のEC2/ASG/Fargate）が歪む。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-asg-t3micro-x16-transfer-out"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "fargate",
+            name: "ECS on Fargate",
+            role: Compute,
+            default_variant: "task-0.5vcpu",
+            variants: [
+                // コンテナタスク。ASGよりスケールが速い（+2/分）。タスクサイズ = 0.5 vCPU / 1 GB
+                // **vCPUとメモリは別ディメンション**なので明細も2件に分ける（合算すると請求の構造が読めなくなる）
+                Variant(id: "task-0.5vcpu", capacity_rps: 90.0, base_latency_ms: 18.0,
+                        elastic: Some(Elastic(min_units: 1, max_units: 8, target_util: 0.7, scale_per_min: 2)),
+                        pricing: [
+                    PricingComponent(
+                        component_id: "vcpu", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.02528, quantity_per_rate: 1.0,
+                        unit_label: "vCPU時間(0.5vCPU)",
+                        source_ref: Some("catalog-provenance.md#aws-fargate-task-05vcpu-vcpu"),
+                    ),
+                    PricingComponent(
+                        component_id: "memory", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.00553, quantity_per_rate: 1.0,
+                        unit_label: "メモリGB時間(1GB)",
+                        source_ref: Some("catalog-provenance.md#aws-fargate-task-05vcpu-memory"),
+                    ),
+                    // 公式に「You are billed at standard AWS data transfer rates.」と明記されている
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.00002),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・東京・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.00002GB(=20KB)で、動的APIレスポンスの想定。**EC2と同一の扱いにしてある**——同じRole(Compute)で同じようにレスポンスを返すのに片方だけ転送料が無いと、ミッションの選択肢比較（M5のEC2/ASG/Fargate）が歪む。段階単価は未モデル化でTier1固定",
+                        unit_label: "GB(ネット1pt=20KB)",
+                        source_ref: Some("catalog-provenance.md#aws-fargate-task-05vcpu-transfer-out"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "lambda",
+            name: "AWS Lambda",
+            role: Serverless,
+            default_variant: "mem-128",
+            variants: [
+                // 固定費0・従量課金。capacity=同時実行の実効上限相当
+                // 実請求は duration が支配的なので、軸(シムv3)が入るまで base_latency_ms を実行時間の代理として近似する
+                Variant(id: "mem-128", capacity_rps: 400.0, base_latency_ms: 45.0, cold_start_ms: 250.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Served,
+                        rate_usd: 0.0000002, quantity_per_rate: 1.0,
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-requests"),
+                    ),
+                    PricingComponent(
+                        component_id: "ephemeral-storage", meter: ComputeDuration,
+                        usage_basis: EphemeralStorageGbSeconds,
+                        rate_usd: 0.0000000370, quantity_per_rate: 1.0,
+                        note: "**512MBを超えたぶん**だけ課金される（docs/22 §2.3）。量は「超過GB × 枠を握る時間 × 実行回数」＝GB秒で、シムが `EphemeralStorage.Size` から出す。**512MB以下なら0**",
+                        unit_label: "GB秒（/tmp の512MB超過ぶん）",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-ephemeral-storage"),
+                    ),
+                    PricingComponent(
+                        component_id: "duration", meter: ComputeDuration,
+                        usage_basis: AxisConsumption(Cpu), pt_to_unit: Some(0.005625),
+                        rate_usd: 0.0000166667, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "GB秒課金($0.0000166667/GB秒・Tier1)を**CPU軸の消費量**から算出（Dα0-4で base_latency 代理から置換）。pt_to_unit = CPU 1pt あたりのGB秒で、既定ワークロード(cpu:1.0)なら 0.125GB × 0.045秒 = 0.005625 GB秒/リクエスト＝置換前と同じ水準に校正してある。**軸に応じて伸びるのが置換の効果**——重い処理(cpu: 4.0 等)のノードでは実行時間も4倍で課金される。なおpt_to_unitはゲーム用の換算係数なので fidelity は Approximate のまま（実課金ディメンションへの1:1対応ではない）",
+                        unit_label: "GB秒(CPU 1pt=0.0056GB秒)",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-duration"),
+                    ),
+                    // **確保しているだけで掛かる**（docs/21 §2.3）。実行量に比例しない
+                    PricingComponent(
+                        component_id: "provisioned", meter: UptimeHours,
+                        usage_basis: ProvisionedUptime,
+                        rate_usd: 0.002422575, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "実課金は **GB秒**（$0.0000053835/GB秒）。ここは**環境1つを1時間確保する額**へ換算してある——0.125GB × 3600秒 × 0.0000053835 = 0.002422575。換算自体は厳密だが、**「環境×時間」という単位はゲーム側の都合**（実請求のディメンションと1:1ではない）ので fidelity は Approximate",
+                        unit_label: "環境×時間",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-provisioned"),
+                    ),
+                ]),
+                // **arm64（Graviton2）**。docs/22 §4.2 決定5——**v1は単価差だけ**。
+                // `capacity_rps` / `base_latency_ms` / `scale` / `cold_start_ms` は
+                // x86_64 と**同じ値に据え置く**（arm64 の性能差はワークロード次第で
+                // 一次資料に数値が無い。**推測で差を付けない**）。
+                // 安いのは**実行時間ベースの2軸だけ**（duration / provisioned が -20%）——
+                // requests と ephemeral-storage は**同額**で、ただし**SKUは別**なので出典も別に取る
+                Variant(id: "mem-128-arm64", capacity_rps: 400.0, base_latency_ms: 45.0, cold_start_ms: 250.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Served,
+                        rate_usd: 0.0000002, quantity_per_rate: 1.0,
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-arm64-requests"),
+                    ),
+                    PricingComponent(
+                        component_id: "ephemeral-storage", meter: ComputeDuration,
+                        usage_basis: EphemeralStorageGbSeconds,
+                        rate_usd: 0.0000000370, quantity_per_rate: 1.0,
+                        note: "**512MBを超えたぶん**だけ課金される（docs/22 §2.3）。量は「超過GB × 枠を握る時間 × 実行回数」＝GB秒で、シムが `EphemeralStorage.Size` から出す。**512MB以下なら0**。**x86_64と同額**だが SKU は別（`APN1-Lambda-Storage-GB-Second-ARM`）",
+                        unit_label: "GB秒（/tmp の512MB超過ぶん）",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-arm64-ephemeral-storage"),
+                    ),
+                    PricingComponent(
+                        component_id: "duration", meter: ComputeDuration,
+                        usage_basis: AxisConsumption(Cpu), pt_to_unit: Some(0.005625),
+                        rate_usd: 0.0000133334, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "GB秒課金($0.0000133334/GB秒・**arm64のTier1**)を**CPU軸の消費量**から算出。**x86_64より20%安い**（$0.0000166667 → $0.0000133334）のがarm64を選ぶ効果。⚠️ **arm64のTier1とx86_64のTier3が同じ数字**なので rate code で区別する（provenance参照）。pt_to_unit は mem-128 と同じ 0.005625（0.125GB × 0.045秒）——**性能差は付けていない**（docs/22 §4.2 決定5）",
+                        unit_label: "GB秒(CPU 1pt=0.0056GB秒)",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-arm64-duration"),
+                    ),
+                    PricingComponent(
+                        component_id: "provisioned", meter: UptimeHours,
+                        usage_basis: ProvisionedUptime,
+                        rate_usd: 0.00193806, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "実課金は **GB秒**（$0.0000043068/GB秒・arm64）。**環境1つを1時間確保する額**へ換算——0.125GB × 3600秒 × 0.0000043068 = 0.00193806（x86_64の 0.002422575 より20%安い）。単位がゲーム側の都合なのは mem-128 と同じ",
+                        unit_label: "環境×時間",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-128-arm64-provisioned"),
+                    ),
+                ]),
+                Variant(id: "mem-1024", capacity_rps: 400.0, base_latency_ms: 15.0, scale: 1.2, cold_start_ms: 180.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Served,
+                        rate_usd: 0.0000002, quantity_per_rate: 1.0,
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-requests"),
+                    ),
+                    PricingComponent(
+                        component_id: "ephemeral-storage", meter: ComputeDuration,
+                        usage_basis: EphemeralStorageGbSeconds,
+                        rate_usd: 0.0000000370, quantity_per_rate: 1.0,
+                        note: "**512MBを超えたぶん**だけ課金される（docs/22 §2.3）。量は「超過GB × 枠を握る時間 × 実行回数」＝GB秒で、シムが `EphemeralStorage.Size` から出す。**512MB以下なら0**",
+                        unit_label: "GB秒（/tmp の512MB超過ぶん）",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-ephemeral-storage"),
+                    ),
+                    PricingComponent(
+                        component_id: "duration", meter: ComputeDuration,
+                        usage_basis: AxisConsumption(Cpu), pt_to_unit: Some(0.015),
+                        rate_usd: 0.0000166667, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "GB秒課金($0.0000166667/GB秒・Tier1)を**CPU軸の消費量**から算出。pt_to_unit = 1.0GB × 0.015秒 = 0.015 GB秒/CPU 1pt（既定ワークロードで置換前と同水準）。軸に応じて伸びる点・fidelityがApproximateのままである理由は mem-128 と同じ",
+                        unit_label: "GB秒(CPU 1pt=0.015GB秒)",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-duration"),
+                    ),
+                    // **確保しているだけで掛かる**（docs/21 §2.3）
+                    PricingComponent(
+                        component_id: "provisioned", meter: UptimeHours,
+                        usage_basis: ProvisionedUptime,
+                        rate_usd: 0.0193806, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "実課金は **GB秒**（$0.0000053835/GB秒）。1.0GB × 3600秒 × 0.0000053835 = 0.0193806（mem-128 と同じ換算）",
+                        unit_label: "環境×時間",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-provisioned"),
+                    ),
+                ]),
+                // **arm64（Graviton2）**。据え置きの方針は mem-128-arm64 と同じ
+                Variant(id: "mem-1024-arm64", capacity_rps: 400.0, base_latency_ms: 15.0, scale: 1.2, cold_start_ms: 180.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Served,
+                        rate_usd: 0.0000002, quantity_per_rate: 1.0,
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-arm64-requests"),
+                    ),
+                    PricingComponent(
+                        component_id: "ephemeral-storage", meter: ComputeDuration,
+                        usage_basis: EphemeralStorageGbSeconds,
+                        rate_usd: 0.0000000370, quantity_per_rate: 1.0,
+                        note: "**512MBを超えたぶん**だけ課金される（docs/22 §2.3）。**x86_64と同額**だが SKU は別（`APN1-Lambda-Storage-GB-Second-ARM`）",
+                        unit_label: "GB秒（/tmp の512MB超過ぶん）",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-arm64-ephemeral-storage"),
+                    ),
+                    PricingComponent(
+                        component_id: "duration", meter: ComputeDuration,
+                        usage_basis: AxisConsumption(Cpu), pt_to_unit: Some(0.015),
+                        rate_usd: 0.0000133334, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "GB秒課金($0.0000133334/GB秒・**arm64のTier1**)を**CPU軸の消費量**から算出。**x86_64より20%安い**。pt_to_unit は mem-1024 と同じ 0.015（1.0GB × 0.015秒）——**性能差は付けていない**（docs/22 §4.2 決定5）",
+                        unit_label: "GB秒(CPU 1pt=0.015GB秒)",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-arm64-duration"),
+                    ),
+                    PricingComponent(
+                        component_id: "provisioned", meter: UptimeHours,
+                        usage_basis: ProvisionedUptime,
+                        rate_usd: 0.01550448, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "実課金は **GB秒**（$0.0000043068/GB秒・arm64）。1.0GB × 3600秒 × 0.0000043068 = 0.01550448（x86_64の 0.0193806 より20%安い）",
+                        unit_label: "環境×時間",
+                        source_ref: Some("catalog-provenance.md#aws-lambda-mem-1024-arm64-provisioned"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **8つ目の Role（`EventRouter`）の唯一のサービス**（docs/56・順位20）。
+        //
+        // ⚠️ **「配る」ものであって「分ける」ものではない**——**`LoadBalancer` は
+        // 1つの要求を1つの配下へ渡す**が、**こちらは1つの出来事が配り先の全部へ届く**。
+        // ⚠️ **`Targets` は1規則あたり5つまで**（公式クォータ・調整不可）——**fan-out の上限**。
+        //
+        // ⚠️ **`capacity_rps` は「呼び出し」のスロットル**（東京 2,250/秒・公式）——
+        // ⚠️ **超えても弾かれず「遅れる」**（公式の原文: "they still happen but they are delayed"）。
+        // ⚠️ **このシムの唯一の詰まり方（遅くなる）と一致する珍しい例**である
+        // （API Gateway は `429` で弾くので表せなかった・docs/54 §4）。
+        // ⚠️ **配ると増える側の数**なので、**5つに配れば1つの出来事で5つ消費する**。
+        //
+        // ⚠️ **料金は 0**（**実測**——下の3つが根拠）:
+        // - **AWS のサービスが出した出来事は無料**（S3 の通知など）
+        // - **スケジュール実行は月1,400万まで $0**（`APN1-ScheduledInvocation` の1段目）
+        // - **規則の照合と配信そのものに課金の行が無い**
+        // ⚠️ **課金されるのは「自前で publish した出来事」**（$1.00/100万）だが、
+        // ⚠️ **このシムに publish する操作が無い**——**入れると「実物と違う」が増える**（docs/56 §10）。
+        // ⚠️ **番人「全明細が0円」はこのサービスのために例外を1つ持つ**（`FREE_SERVICES`）。
+        ServiceDef(
+            id: "eventbridge",
+            name: "Amazon EventBridge",
+            role: EventRouter,
+            // ⚠️ **スケジュール規則は入口になる**（docs/56 §5・段5）——**上流が無く、時刻で湧く**。
+            //
+            // ⚠️ **立てるだけでは足りない**（docs/56 §5.1）——**サービス単位の宣言なので、
+            // これだけだと `EventPattern` しか無い規則にも入口の欄が出る**。
+            // ⚠️ **欄を出すかは `ScheduleExpression` を読んで決める**（`play/sim_ui.rs`）。
+            // ⚠️ **量そのものも式から導く**（`iac/project.rs`）——**手入力させない**。
+            accepts_traffic: true,
+            default_variant: "rule",
+            variants: [
+                // ⚠️ **容量の型が無い**ので1つだけ（ALB・S3・SQS と同じ形）。
+                // ⚠️ **`base_latency_ms` はモデリング判断**（公開値が無い・docs/16 §2）——
+                // **キューより速く、関数より遅い**あたりに置いた
+                Variant(id: "rule", capacity_rps: 2250.0, base_latency_ms: 8.0, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0, quantity_per_rate: 1.0,
+                        note: "⚠️ **時間額は無い**（**実測**——価格表に固定費の行が1つも無い）。⚠️ **従量も、この盤面で起きうる配り方はすべて無料**である——**AWS のサービスが出した出来事は無料**で、**スケジュール実行も月1,400万まで $0**（価格表の1段目）。⚠️ **課金されるのは自前で publish した出来事だけ**（$1.00/100万）だが、**シムに publish する操作が無い**。⚠️ **`Received` の行にしなかった理由**——**`Role::EventRouter` には受信量の計測点がまだ無く**（段4で作る）、**書くと `validate` に「黙って0円になる」と止められる**。⚠️ **段4で計測点ができたら、そのとき従量の行を足すか判断すること**",
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-eventbridge-rule-uptime"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **`Role::EventRouter` の2つ目**（docs/57・順位21）——**EventBridge に続く**。
+        //
+        // ⚠️ **EventBridge とは配り先の決まり方が逆**（docs/57 §2）——
+        // **あちらは規則が `Targets` に書き、こちらは購読側が申し込む**。
+        // ⚠️ **「1つの出来事が配り先の全部へ届く」は同じ**なので、**Role は同じ**である。
+        //
+        // ⚠️ **料金は段3 で実測する**（docs/57 §4.5・§7）——
+        // ⚠️ **いまは 0 で置く**（**EventBridge と同じ形**）。⚠️ **段3 で必ず入れ替えること**：
+        // **SNS は EventBridge と違い、publish と配信で課金される**。
+        // ⚠️ **`SQS`/`Lambda` 宛は「無料」ではない**——**SNS の配信料金が加算されないだけ**で、
+        // **データ転送料と受け側の料金は別**である。
+        //
+        // ⚠️ **`capacity_rps` は公式のスロットル**（東京 `Publish` 30,000/秒・標準トピック）。
+        // ⚠️ **FIFO は 300/秒**（**別の variant なので別の値**）。
+        // ⚠️ **`base_latency_ms` はモデリング判断**（公開値が無い・docs/16 §2）。
+        ServiceDef(
+            id: "sns",
+            name: "Amazon SNS",
+            role: EventRouter,
+            // ⚠️ **入口にはしない**（docs/57）——**publish はアプリコード**で、
+            // ⚠️ **スケジュールのように「時刻で湧く」ものが無い**。
+            // ⚠️ **上流から来た出来事を配るだけ**である。
+            default_variant: "standard",
+            variants: [
+                // ⚠️ **標準トピック**——**SQS へも Lambda へも配れる**
+                Variant(id: "standard", capacity_rps: 30000.0, base_latency_ms: 10.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.0000005, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **`Publish` API 要求だけの概算**（docs/57 §4.5）——**シムにメッセージの大きさが無い**ので、**64KiB 単位を数えようがない**。⚠️ **SQS/Lambda 宛の配信は実測で $0**（価格表に「There is no charge for SQS/Lambda Notifications」と在る）。⚠️ **盤面の外への購読（HTTP・メール・SMS）の配信料は入っていない**——**購読数はノードの計測量ではない**ので、いまの料金の器では掛けられない（§8）",
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-sns-standard-requests"),
+                    ),
+                ]),
+                // ⚠️ **FIFO トピック**——⚠️ **配れるのは SQS だけ**（docs/57 §4.3・段3 で `can_connect` を絞る）。
+                // ⚠️ **スロットルが100分の1**（公式・東京 300/秒）——**順序を守るぶん捌けない**。
+                // ⚠️ **順序そのものはシムに無い**ので、**選べるが予測は変わらない**。
+                Variant(id: "fifo", capacity_rps: 300.0, base_latency_ms: 10.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.00000039, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **1件あたりは標準より安い**（$0.39 対 $0.50 / 100万）——⚠️ **無料枠が無い**ぶん、**少量では FIFO のほうが高くつく**（**標準は月100万まで無料だが、この料金表では無料枠を適用しない**・provenance §2）。⚠️ **購読メッセージ料（$0.013/100万）とペイロード量（$0.0221/GB）は入っていない**——**購読数も大きさもシムに無い**（§8）。⚠️ **フィルタで除外された購読も実物では料金対象**である",
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-sns-fifo-requests"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **`Role::Inference` の1つ目**（docs/60・順位24・2026-08-20）——**9つ目の Role**。
+        //
+        // ⚠️ **建物は「モデル」ではない**（docs/60 §1.2 で実測）——
+        // **`AWS::Bedrock::*` は19型あるが「基盤モデル」の型は無い**。
+        // ✅ **建物は `ApplicationInferenceProfile`**（**アプリ用の推論プロファイル**）で、
+        // **`ModelSource.CopyFrom` の ARN が「どのモデルを呼ぶか」を持つ**。
+        //
+        // ⚠️ **41モデルを全部 variant にしない**——**パレットが壊れる**
+        // （**既存最大は EC2 の5**）。✅ **単価の桁で4つに畳む**（docs/60 §3.2）。
+        // ⚠️ **どのモデルがどの価格帯かは `iac_core::model_tier::MODEL_TIERS`**（36件・実測）。
+        // ⚠️ **variant はシムの近似**であって AWS の設定ではない——**正本は ARN のまま**。
+        //
+        // ⚠️ **料金は段4 で実測を入れる**（docs/60 §5）——⚠️ **いまは 0**。
+        // ⚠️ **段4 まで4つの variant は同じ挙動**である（**違うのは単価だけなので**）。
+        // ⚠️ **それでも4つ並べるのは、取り込みの行き先が4つ要る**から——
+        // **`light` を1つだけにすると、`GLM 5` の ARN が `light` に化ける**。
+        //
+        // ⚠️ **`capacity_rps` はモデリング判断**（1,000）——⚠️ **実物のオンデマンドは
+        // モデルごとに RPM/TPM のクォータが在り、桁が2つ小さい**（数〜十数 rps）。
+        // ⚠️ **ここでは入れない**（docs/60 §3.4・§8 に積んだ）——**入れると
+        // 「置いた瞬間に詰まる」建物になり、料金の話に進めない**。
+        // ⚠️ **`base_latency_ms` は 800**——⚠️ **これはモデリング判断だが、
+        // 「モデルの呼び出しは他のどのサービスより桁違いに遅い」は事実**である
+        // （既存の最大は Lambda の45ms）。**盤面でそこが遅いと分かるようにする**。
+        ServiceDef(
+            id: "bedrock",
+            name: "Amazon Bedrock",
+            role: Inference,
+            // ⚠️ **入口にはしない**（`accepts_traffic` なし）——
+            // **モデルを呼ぶのはアプリのコード**で、**時刻で湧くものが無い**（SNS と同じ）。
+            default_variant: "standard",
+            variants: [
+                // ⚠️ **いちばん安い14モデル**——**代表は `google.gemma-3-4b-it`**（`Gemma 3 4B`）。
+                // ⚠️ **単価は東京のオンデマンド実測**（2026-08-20）——
+                // **`assets/measured/bedrock-prices-apne1.tsv` と機械照合してある**。
+                Variant(id: "light", capacity_rps: 1000.0, base_latency_ms: 800.0, pricing: [
+                    PricingComponent(
+                        component_id: "input-tokens", meter: TokensThousand, usage_basis: InputTokens,
+                        rate_usd: 5e-05, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **オンデマンド・テキスト生成・Prompt Cache なしだけ**（docs/60 §3.1.1）——**Bedrock の請求全体ではない**。⚠️ **除外**: Cache Read / Cache Write（別課金）・batch / flex / priority・Provisioned Throughput・画像/音声/動画。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの入力トークン数」**で、**トークン数はノードの設定**（AWS の設定ではない）。⚠️ **入口で落ちた呼び出しは数えない**（AWS へ届いていない）。⚠️ **価格帯は36モデルを単価の桁で4つに畳んだ近似**——**同じ帯でも実際の単価は違う**",
+                        unit_label: "1Kトークン(入力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-light-input-tokens"),
+                    ),
+                    PricingComponent(
+                        component_id: "output-tokens", meter: TokensThousand, usage_basis: OutputTokens,
+                        rate_usd: 0.0001, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **入力と分けてある**（docs/60 §3.2）——⚠️ **出力の単価は入力と別**で、**1つに畳むと「出力が長い構成ほど高い」が出せない**。⚠️ **「入力の何倍」は一般則にならない**（**実測は 0.5〜15倍**で、`Ministral 8B 3.0` は**出力のほうが安い**）。⚠️ **この行の単価は代表モデルの実測ちょうど**で、`iac_core::tests::model_tier` が完全一致で照合する。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの出力トークン数」**。⚠️ **除外するものは入力と同じ**",
+                        unit_label: "1Kトークン(出力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-light-output-tokens"),
+                    ),
+                ]),
+                // ⚠️ **中位の9モデル**——**代表は `openai.gpt-oss-120b-1:0`**（`gpt-oss-120b`）。
+                // ⚠️ **単価は東京のオンデマンド実測**（2026-08-20）——
+                // **`assets/measured/bedrock-prices-apne1.tsv` と機械照合してある**。
+                Variant(id: "standard", capacity_rps: 1000.0, base_latency_ms: 800.0, pricing: [
+                    PricingComponent(
+                        component_id: "input-tokens", meter: TokensThousand, usage_basis: InputTokens,
+                        rate_usd: 0.00018, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **オンデマンド・テキスト生成・Prompt Cache なしだけ**（docs/60 §3.1.1）——**Bedrock の請求全体ではない**。⚠️ **除外**: Cache Read / Cache Write（別課金）・batch / flex / priority・Provisioned Throughput・画像/音声/動画。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの入力トークン数」**で、**トークン数はノードの設定**（AWS の設定ではない）。⚠️ **入口で落ちた呼び出しは数えない**（AWS へ届いていない）。⚠️ **価格帯は36モデルを単価の桁で4つに畳んだ近似**——**同じ帯でも実際の単価は違う**",
+                        unit_label: "1Kトークン(入力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-standard-input-tokens"),
+                    ),
+                    PricingComponent(
+                        component_id: "output-tokens", meter: TokensThousand, usage_basis: OutputTokens,
+                        rate_usd: 0.00036, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **入力と分けてある**（docs/60 §3.2）——⚠️ **出力の単価は入力と別**で、**1つに畳むと「出力が長い構成ほど高い」が出せない**。⚠️ **「入力の何倍」は一般則にならない**（**実測は 0.5〜15倍**で、`Ministral 8B 3.0` は**出力のほうが安い**）。⚠️ **この行の単価は代表モデルの実測ちょうど**で、`iac_core::tests::model_tier` が完全一致で照合する。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの出力トークン数」**。⚠️ **除外するものは入力と同じ**",
+                        unit_label: "1Kトークン(出力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-standard-output-tokens"),
+                    ),
+                ]),
+                // ⚠️ **上位の8モデル**——**代表は `deepseek.v3-v1:0`**（`DeepSeek V3.1`）。
+                // ⚠️ **単価は東京のオンデマンド実測**（2026-08-20）——
+                // **`assets/measured/bedrock-prices-apne1.tsv` と機械照合してある**。
+                Variant(id: "advanced", capacity_rps: 1000.0, base_latency_ms: 800.0, pricing: [
+                    PricingComponent(
+                        component_id: "input-tokens", meter: TokensThousand, usage_basis: InputTokens,
+                        rate_usd: 0.000350833, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **オンデマンド・テキスト生成・Prompt Cache なしだけ**（docs/60 §3.1.1）——**Bedrock の請求全体ではない**。⚠️ **除外**: Cache Read / Cache Write（別課金）・batch / flex / priority・Provisioned Throughput・画像/音声/動画。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの入力トークン数」**で、**トークン数はノードの設定**（AWS の設定ではない）。⚠️ **入口で落ちた呼び出しは数えない**（AWS へ届いていない）。⚠️ **価格帯は36モデルを単価の桁で4つに畳んだ近似**——**同じ帯でも実際の単価は違う**",
+                        unit_label: "1Kトークン(入力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-advanced-input-tokens"),
+                    ),
+                    PricingComponent(
+                        component_id: "output-tokens", meter: TokensThousand, usage_basis: OutputTokens,
+                        rate_usd: 0.002032411, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **入力と分けてある**（docs/60 §3.2）——⚠️ **出力の単価は入力と別**で、**1つに畳むと「出力が長い構成ほど高い」が出せない**。⚠️ **「入力の何倍」は一般則にならない**（**実測は 0.5〜15倍**で、`Ministral 8B 3.0` は**出力のほうが安い**）。⚠️ **この行の単価は代表モデルの実測ちょうど**で、`iac_core::tests::model_tier` が完全一致で照合する。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの出力トークン数」**。⚠️ **除外するものは入力と同じ**",
+                        unit_label: "1Kトークン(出力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-advanced-output-tokens"),
+                    ),
+                ]),
+                // ⚠️ **いちばん高い5モデル**——**代表は `zai.glm-5`**（`GLM 5`）。
+                // ⚠️ **単価は東京のオンデマンド実測**（2026-08-20）——
+                // **`assets/measured/bedrock-prices-apne1.tsv` と機械照合してある**。
+                Variant(id: "frontier", capacity_rps: 1000.0, base_latency_ms: 800.0, pricing: [
+                    PricingComponent(
+                        component_id: "input-tokens", meter: TokensThousand, usage_basis: InputTokens,
+                        rate_usd: 0.0012, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **オンデマンド・テキスト生成・Prompt Cache なしだけ**（docs/60 §3.1.1）——**Bedrock の請求全体ではない**。⚠️ **除外**: Cache Read / Cache Write（別課金）・batch / flex / priority・Provisioned Throughput・画像/音声/動画。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの入力トークン数」**で、**トークン数はノードの設定**（AWS の設定ではない）。⚠️ **入口で落ちた呼び出しは数えない**（AWS へ届いていない）。⚠️ **価格帯は36モデルを単価の桁で4つに畳んだ近似**——**同じ帯でも実際の単価は違う**",
+                        unit_label: "1Kトークン(入力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-frontier-input-tokens"),
+                    ),
+                    PricingComponent(
+                        component_id: "output-tokens", meter: TokensThousand, usage_basis: OutputTokens,
+                        rate_usd: 0.00384, quantity_per_rate: 1000.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **入力と分けてある**（docs/60 §3.2）——⚠️ **出力の単価は入力と別**で、**1つに畳むと「出力が長い構成ほど高い」が出せない**。⚠️ **「入力の何倍」は一般則にならない**（**実測は 0.5〜15倍**で、`Ministral 8B 3.0` は**出力のほうが安い**）。⚠️ **この行の単価は代表モデルの実測ちょうど**で、`iac_core::tests::model_tier` が完全一致で照合する。⚠️ **量は「届いた呼び出し × 1呼び出しあたりの出力トークン数」**。⚠️ **除外するものは入力と同じ**",
+                        unit_label: "1Kトークン(出力)",
+                        source_ref: Some("catalog-provenance.md#aws-bedrock-frontier-output-tokens"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "sqs",
+            name: "Amazon SQS",
+            role: Queue,
+            default_variant: "standard",
+            variants: [
+                Variant(id: "standard", capacity_rps: 100000.0, base_latency_ms: 3.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Enqueued,
+                        rate_usd: 0.0000004, quantity_per_rate: 0.3333333333333333,
+                        fidelity: Approximate,
+                        note: "実物は send/receive/delete の各アクションが1リクエスト($0.40/100万・Tier1)。v1のシムは投入量しか計測しないので、1メッセージ=3リクエストとして quantity_per_rate を 1/3 にし3アクション分を織り込む。ロングポーリングの空受信は数えないため実際より安く出る（逆にバッチ送信を使う実装では高く出る）",
+                        unit_label: "リクエスト(1メッセージ=3回)",
+                        source_ref: Some("catalog-provenance.md#aws-sqs-standard-requests"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "s3",
+            name: "Amazon S3",
+            role: Storage,
+            accepts_traffic: true,
+            default_variant: "standard",
+            variants: [
+                // **時間額は無い**（旧カタログの $0.01/h は実在しない料金だった）。
+                // 保存量課金(GB-月)は状態量を持たないためv1除外・CloudFront経由のオリジン取得は実物でも0円
+                Variant(id: "standard", capacity_rps: 800.0, base_latency_ms: 12.0, pricing: [
+                    PricingComponent(
+                        component_id: "get-requests", meter: PerRequest, usage_basis: OriginRequest,
+                        rate_usd: 0.00000037, quantity_per_rate: 1.0,
+                        unit_label: "GETリクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-s3-standard-get-requests"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "cloudfront",
+            name: "Amazon CloudFront",
+            role: Cache,
+            accepts_traffic: true, edge_cache: true,
+            // エッジ網なのでリージョンに属さない。ヒットは距離を受けず、料金係数の適用外（07 §10.2-6）
+            scope: Global,
+            default_variant: "basic",
+            variants: [
+                // **時間額は無い**（旧カタログの $0.02/h・$0.06/h は実在しない料金だった）。
+                // データ転送OUTは実請求の最大要素だがバイト量が必要なのでDα0-4へ延期。
+                // basic/tuned の単価が同じなのは実物にキャッシュ設定のグレード課金が無いため（→ provenance §3）
+                Variant(id: "basic", capacity_rps: 5000.0, base_latency_ms: 5.0, hit_ratio: 0.6, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.0000012, quantity_per_rate: 1.0,
+                        unit_label: "HTTPSリクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-cloudfront-basic-requests"),
+                    ),
+                    // **実物のCloudFront請求はここが最大**。Dα0-4のネット軸で載せた
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.0001),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・日本エッジ・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.0001GB(=100KB)で、既定ワークロード(net:1.0)なら1リクエストのレスポンスが100KB相当。**この1つの仮定がCDNの請求を支配する**ので、ミッション側で workload の net を調整して題材に合わせる（写真配信なら大きく・APIなら小さく）。段階単価は未モデル化でTier1固定＝大量転送では実際より高く出る",
+                        unit_label: "GB(ネット1pt=100KB)",
+                        source_ref: Some("catalog-provenance.md#aws-cloudfront-basic-transfer-out"),
+                    ),
+                ]),
+                Variant(id: "tuned", capacity_rps: 8000.0, base_latency_ms: 4.0, hit_ratio: 0.85, scale: 1.2, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.0000012, quantity_per_rate: 1.0,
+                        unit_label: "HTTPSリクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-cloudfront-tuned-requests"),
+                    ),
+                    // **実物のCloudFront請求はここが最大**。Dα0-4のネット軸で載せた
+                    PricingComponent(
+                        component_id: "transfer-out", meter: DataTransferOut,
+                        usage_basis: AxisConsumption(Net), pt_to_unit: Some(0.0001),
+                        rate_usd: 0.114, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "インターネットへの転送($0.114/GB・日本エッジ・Tier1)を**ネット軸の消費量**から算出。pt_to_unit = ネット1ptあたり0.0001GB(=100KB)で、既定ワークロード(net:1.0)なら1リクエストのレスポンスが100KB相当。**この1つの仮定がCDNの請求を支配する**ので、ミッション側で workload の net を調整して題材に合わせる（写真配信なら大きく・APIなら小さく）。段階単価は未モデル化でTier1固定＝大量転送では実際より高く出る",
+                        unit_label: "GB(ネット1pt=100KB)",
+                        source_ref: Some("catalog-provenance.md#aws-cloudfront-tuned-transfer-out"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **アプリ層のキャッシュ**（docs/46・2026-08-14）。**CloudFront とは別物**——
+        // ⚠️ **`accepts_traffic: false`**（VPC の中からしか叩けない）
+        // ⚠️ **`edge_cache: false`**（需要を先に受けない。置いても入口の量は変わらない）
+        ServiceDef(
+            id: "elasticache",
+            name: "Amazon ElastiCache",
+            role: Cache,
+            default_variant: "cache.t3.micro",
+            variants: [
+                // ⚠️ **`capacity_rps` はモデリング判断**（docs/16 §2）——AWS は公開していない。
+                // **RDS の db.t3.small が 500rps・5ms** なのに対し、**同じ vCPU 数で
+                // メモリ上の読み出しだけを行う**ので、**桁で速い側に置く**のが実物の姿である。
+                // ⚠️ **この比が「DB が詰まる → 手前にキャッシュ」を成立させる**（docs/46 §4.2）。
+                // hit_ratio 0.8 は**アプリ層キャッシュの典型**（TTL とキーの設計次第で動く値）
+                Variant(id: "cache.t3.micro", capacity_rps: 4000.0, base_latency_ms: 1.0, hit_ratio: 0.8, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.026, quantity_per_rate: 1.0,
+                        unit_label: "時間/ノード",
+                        source_ref: Some("catalog-provenance.md#aws-elasticache-cachet3micro-uptime"),
+                    ),
+                ]),
+                Variant(id: "cache.t3.small", capacity_rps: 8000.0, base_latency_ms: 1.0, hit_ratio: 0.85, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.052, quantity_per_rate: 1.0,
+                        unit_label: "時間/ノード",
+                        source_ref: Some("catalog-provenance.md#aws-elasticache-cachet3small-uptime"),
+                    ),
+                ]),
+                Variant(id: "cache.m5.large", capacity_rps: 20000.0, base_latency_ms: 0.8, hit_ratio: 0.9, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.201, quantity_per_rate: 1.0,
+                        unit_label: "時間/ノード",
+                        source_ref: Some("catalog-provenance.md#aws-elasticache-cachem5large-uptime"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **RDS と並ぶ2つ目の `Role::Database`**（docs/51・順位16）——
+        // ⚠️ **位置は同じで性質だけが違う**（容量の決まり方・課金・詰まり方）。
+        //
+        // ⚠️ **variant は課金方式で切る**（docs/51 §4.1 決定）——
+        // **インスタンス型が無いので、他に切る軸が無い**。
+        // ⚠️ **`BillingMode` から双方向に引く**（`iac_core::plan` の `VariantShape::Lookup`）。
+        //
+        // ⚠️ **単価は STANDARD テーブルクラス・東京**（実測 2026-08-17）。
+        // **`TableClass` を IA にすると読み書きは約1.25倍**になるが、
+        // **variant は `BillingMode` だけで決まる**ので**カタログには反映されない**（台帳で 🔨）。
+        ServiceDef(
+            id: "dynamodb",
+            name: "Amazon DynamoDB",
+            role: Database,
+            default_variant: "on-demand",
+            variants: [
+                // ⚠️ **従量**——⚠️ **事実上詰まらない代わりに、使ったぶんだけ掛かる**（docs/51 §4.2 決定）。
+                // ⚠️ **40000 は「上限が無い」を表すための大きな値**であって、実物の上限ではない。
+                //
+                // ⚠️ **RDS との分かれ目は約 36 rps**（実測）——
+                // **それ以下なら RDS より安く、それ以上なら RDS のほうが安い**。
+                // **RDS が詰まる 500 rps を超えても、こちらは詰まらない。**
+                Variant(id: "on-demand", capacity_rps: 40000.0, base_latency_ms: 8.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.00000042875, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "読み(0.0000001425/RRU)と書き(0.000000715/WRU)を**読み:書き=1:1で混ぜた**近似。⚠️ **シムは読み書きを区別しない**（rpsだけ）ため。⚠️ **1:1 は根拠のある比ではない**——実際の比が偏るほど誤差が出る（読み偏重なら過大、書き偏重なら過小）。ALBのLCUと同じ扱い",
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-dynamodb-on-demand-requests"),
+                    ),
+                ]),
+                // ⚠️ **確保**——⚠️ **安いが、確保ぶんを超えると弾かれる**。
+                // ⚠️ **RCU 1000 / WCU 200 を確保している前提**（読み偏重の代表値・モデリング判断）。
+                // ⚠️ **正本の `ProvisionedThroughput` の数は読んでいない**（台帳で 🔨）。
+                //
+                // ⚠️ **`capacity_rps` = RCU の数**——**1 RCU ≒ 4KB の強整合読み取り1回/秒**。
+                // **定常の高負荷では on-demand の約5分の1**（実測: 0.297 対 1.544 USD/時 @1000rps）。
+                Variant(id: "provisioned", capacity_rps: 1000.0, base_latency_ms: 8.0, pricing: [
+                    PricingComponent(
+                        component_id: "rcu", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.1484, quantity_per_rate: 1.0,
+                        note: "**RCU 1000 ぶん**（0.0001484 USD/RCU時間 × 1000）。⚠️ **確保した容量に、使っていなくても掛かる**",
+                        unit_label: "時間(RCU 1000)",
+                        source_ref: Some("catalog-provenance.md#aws-dynamodb-provisioned-rcu"),
+                    ),
+                    PricingComponent(
+                        component_id: "wcu", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.1484, quantity_per_rate: 1.0,
+                        note: "**WCU 200 ぶん**（0.000742 USD/WCU時間 × 200）。⚠️ **書きは読みの5倍の単価**なので、200 でも RCU 1000 と同額になる",
+                        unit_label: "時間(WCU 200)",
+                        source_ref: Some("catalog-provenance.md#aws-dynamodb-provisioned-wcu"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **ALB と対になる入口**（docs/54・順位18）——**同じ `Role::LoadBalancer`**。
+        //
+        // ⚠️ **対比の要点**（実測 2026-08-17）:
+        // - **〜5.6 rps は API Gateway が安い**（固定費ゼロ）／**それ以上は ALB**
+        // - ⚠️ **ALB は 1000 rps で詰まるが、こちらは 10000 rps まで受ける**（アカウント既定・公式）
+        // - **つまり「高いが詰まらない」対「安いが詰まる」**——**DynamoDB と RDS で作ったのと同じ形**
+        //
+        // ⚠️ **`capacity_rps` の 10000 は公式のスロットリング既定**
+        // （[API Gateway quotas] 実測: 10,000 RPS・バースト 5,000）——**モデリング判断ではない**。
+        // ⚠️ **`base_latency_ms` はモデリング判断**（公開値が無い・docs/16 §2）。
+        //
+        // [API Gateway quotas]: https://docs.aws.amazon.com/apigateway/latest/developerguide/limits.html
+        ServiceDef(
+            id: "apigateway",
+            name: "Amazon API Gateway",
+            role: LoadBalancer,
+            accepts_traffic: true,
+            default_variant: "http",
+            variants: [
+                // HTTP API。⚠️ **リクエスト課金だけ**——**使わなければ0円**
+                Variant(id: "http", capacity_rps: 10000.0, base_latency_ms: 5.0, pricing: [
+                    PricingComponent(
+                        component_id: "requests", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.00000129, quantity_per_rate: 1.0,
+                        unit_label: "リクエスト",
+                        source_ref: Some("catalog-provenance.md#aws-apigateway-http-requests"),
+                    ),
+                ]),
+                // ⚠️ **WebSocket API**。⚠️ **シムは「繋ぎっぱなし」を表せない**ので、
+                // **メッセージ数だけで近似する**（接続時間の課金は入っていない）
+                Variant(id: "websocket", capacity_rps: 10000.0, base_latency_ms: 5.0, pricing: [
+                    PricingComponent(
+                        component_id: "messages", meter: PerRequest, usage_basis: Received,
+                        rate_usd: 0.00000126, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "メッセージ数だけで近似。⚠️ **接続時間の課金（0.000000315 USD/分）が入っていない**——**シムに「繋ぎっぱなし」の概念が無い**（開いている接続の数を持たない）。⚠️ **常時接続が多い構成ほど実際より安く出る**",
+                        unit_label: "メッセージ",
+                        source_ref: Some("catalog-provenance.md#aws-apigateway-websocket-messages"),
+                    ),
+                ]),
+            ],
+        ),
+        ServiceDef(
+            id: "rds",
+            name: "Amazon RDS",
+            role: Database,
+            default_variant: "db.t3.small",
+            variants: [
+                // PostgreSQL・Single-AZ。ストレージ/バックアップ(GB-月)は状態量が無いためv1除外。
+                // 汎用SSD(gp3)ではIOPS/スループットが料金に含まれるのでI/O単体の課金は発生しない
+                Variant(id: "db.t3.small", capacity_rps: 500.0, base_latency_ms: 5.0, pricing: [
+                    PricingComponent(
+                        component_id: "uptime", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.056, quantity_per_rate: 1.0,
+                        unit_label: "時間",
+                        source_ref: Some("catalog-provenance.md#aws-rds-dbt3small-uptime"),
+                    ),
+                ]),
+            ],
+        ),
+        // ⚠️ **見張るもの**（docs/68 §2 ①②・2026-09-08）——**`Role::Observability` の1つ目**。
+        //
+        // ⚠️ **要求の流れに乗らない**——**入口でも終端でもなく、通り道でもない**。
+        // ⛔ **`accepts_traffic` にしない**（**鳴るきっかけは外から来る要求ではない**）。
+        // ⚠️ **出て行く辺はイベント辺だけ**（`Observability -> EventRouter`）。
+        //
+        // ⚠️ **課金額はゼロ**（docs/68 §2 ③）——⛔ **`pricing` は空にできない**ので、
+        // **単価 0 の明細を1本だけ置いてある**（**EventBridge と同じ形**）。
+        // ⚠️ **実物の CloudWatch は Alarm/月・メトリクス・取り込み GB の3本立て**で、
+        // **`BillingMeter` の7つでは1つも表せない**。⛔ **近い meter を借りると別の嘘になる**
+        // （**`Inference` に `Served` を当てて1度間違えた形**）。
+        // ⚠️ **「明細は1本・単価は 0」は試験で固定してある**
+        // （`sim_core/tests/watcher.rs` の
+        // `the_watcher_catalog_has_only_a_zero_priced_placeholder`）——
+        // **`is_metered_for(UnitUptime)` が全 Role に真を返す**ので、**型では止まらない**。
+        ServiceDef(
+            id: "cloudwatch",
+            name: "Amazon CloudWatch",
+            role: Observability,
+            default_variant: "alarm",
+            variants: [
+                // ⚠️ **1台 = 1リージョン内の1つの警報原因**（docs/68 §2 ① 論点1）——
+                // **盤面が `CauseKind` ごと・リージョンごとに発行する固定カスタムメトリクスを見る**。
+                //
+                // ⛔ **`capacity_rps` は使われない値である**——**この Role はシムの容量計算に
+                // 1度も現れない**（番人 `the_watcher_does_not_join_the_capacity` が固定する）。
+                // ⚠️ **`Catalog::validate` が「有限かつ正」を要求する**ので置いているだけで、
+                // ⛔ **大きさに意味を読まないこと**。
+                // ⛔ **`base_latency_ms` も同じ**——**要求が通らないので経路の遅延に足されない**。
+                Variant(id: "alarm", capacity_rps: 1.0, base_latency_ms: 1.0, pricing: [
+                    // ⚠️ **0円の明細を1本置く**（**EventBridge と同じ形**）——
+                    // ⛔ **`pricing` は空にできない**（番人
+                    // `shipped_catalog_is_fully_migrated_to_explicit_pricing`）。
+                    // ✅ **空にする代わりに「0円である」と出典つきで言い切る**——
+                    // **これが合格条件5「入れないなら『入れない』と画面で言う」そのもの**である。
+                    // ⛔ **`component_id` を `"uptime"` にしない**（2026-09-08 に実際に踏んだ）——
+                    // ⚠️ **`play::billing::bill_lines` は `component_id` をサービス横断で集約する**ので、
+                    // **ここを `"uptime"` にすると、EC2 や RDS の時間額の行まで「≈」になり、
+                    // CloudWatch の注記が付く**。⛔ **他サービスの請求書の読み方が変わってしまう。**
+                    // ✅ **`"alarms"` は実物の課金単位（アラーム/月）とも合っている。**
+                    // ⚠️ **`UnitUptime` にしたのは、それが全 Role に計測点を持つ唯一の計測元**だから
+                    // （`is_metered_for`）。⛔ **他の計測元は `Observability` に計測点が無く、
+                    // `validate` が「黙って0円になる」と止める**（EventBridge が `Received` を
+                    // 避けたのと同じ理由）。
+                    PricingComponent(
+                        component_id: "alarms", meter: UptimeHours, usage_basis: UnitUptime,
+                        rate_usd: 0.0, quantity_per_rate: 1.0,
+                        fidelity: Approximate,
+                        note: "⚠️ **v1 では課金しない**（docs/68 §2 ③・2026-09-08）——⚠️ **実物には料金が在る**（アラーム/月・カスタムメトリクス/月・取り込み GB）が、⛔ **`BillingMeter` の7つでは1つも表せない**。⛔ **近い計器を借りると別の嘘になる**（**`Inference` に `Served` を当てて1度間違えた形**）。⚠️ **今回の主題は「警報から処理を起動する」**であり、**料金の器を広げるのは別の SoW**（案う: `LogGroup` ＋ `StorageTierPolicy`）。⚠️ **`rate_usd` を 0 にしてあるので、内訳には出るが 0 円**である——**「入れていない」ことが画面で読める。**",
+                        unit_label: "時間/アラーム",
+                        source_ref: Some("catalog-provenance.md#aws-cloudwatch-alarm-alarms"),
+                    ),
+                ]),
+            ],
+        ),
+    ],
+)

@@ -1,0 +1,108 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "IAM の取り込み・表示の確認用（docs/55 §11）。印が出る建物と出ない建物を1枚に入れてある。",
+  "Resources": {
+    "ExecRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "RoleName": "demo-exec-role",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "lambda.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+          { "Ref": "ReadBucketPolicy" }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "inline-extra",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                { "Effect": "Allow", "Action": ["logs:PutLogEvents"], "Resource": "*" }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ReadBucketPolicy": {
+      "Type": "AWS::IAM::ManagedPolicy",
+      "Properties": {
+        "ManagedPolicyName": "demo-read-bucket",
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            { "Effect": "Allow", "Action": ["s3:GetObject", "s3:ListBucket"], "Resource": "*" },
+            { "Effect": "Deny", "NotAction": ["s3:GetObject"], "Resource": "*" }
+          ]
+        }
+      }
+    },
+    "AttachedPolicy": {
+      "Type": "AWS::IAM::Policy",
+      "Properties": {
+        "PolicyName": "demo-attached",
+        "Roles": [{ "Ref": "ExecRole" }],
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [{ "Effect": "Allow", "Action": "dynamodb:GetItem", "Resource": "*" }]
+        }
+      }
+    },
+
+    "GoodFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128,
+        "Role": { "Fn::GetAtt": ["ExecRole", "Arn"] }
+      }
+    },
+    "MissingRoleFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": { "MemorySize": 128 }
+    },
+    "WrongShapeFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128,
+        "Role": { "Ref": "ExecRole" }
+      }
+    },
+    "ExternalRoleFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128,
+        "Role": "arn:aws:iam::123456789012:role/defined-somewhere-else"
+      }
+    },
+
+    "NoProfileInstance": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.micro" }
+    },
+    "WithProfileInstance": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.micro",
+        "IamInstanceProfile": { "Ref": "DemoProfile" }
+      }
+    },
+    "DemoProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": { "Roles": [{ "Ref": "ExecRole" }] }
+    },
+
+    "PlainBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": { "BucketName": "demo-no-iam-needed" }
+    }
+  }
+}

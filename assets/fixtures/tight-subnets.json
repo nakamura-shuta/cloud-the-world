@@ -1,0 +1,27 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/62 の再現用: 空の Subnet が2つ隣接し、3つ目に既存の EC2 が居る。⚠️ サンドボックスでは Subnet が離れていて「枠が狭い」状況が作れないため、わざと詰める",
+  "Resources": {
+    "Vpc": { "Type": "AWS::EC2::VPC", "Properties": { "CidrBlock": "10.0.0.0/16" } },
+    "EmptyA": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.1.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "EmptyB": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.2.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "Busy": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": { "CidrBlock": "10.0.3.0/24", "VpcId": { "Ref": "Vpc" } }
+    },
+    "Web1": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "Busy" } }
+    },
+    "Web2": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": { "InstanceType": "t3.small", "SubnetId": { "Ref": "Busy" } }
+    }
+  }
+}

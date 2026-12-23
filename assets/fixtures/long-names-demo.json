@@ -1,0 +1,63 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/28 §4.6 の実機確認用: 長い論理ID・空のSubnet・VPC 2つの入れ子",
+  "Resources": {
+    "ProductionNetworkVpcForTokyo": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": { "CidrBlock": "10.0.0.0/16" }
+    },
+    "StagingNetworkVpcForTokyo": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": { "CidrBlock": "10.1.0.0/16" }
+    },
+    "ProductionPublicSubnetApNortheast1a": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.1.0/24",
+        "VpcId": { "Ref": "ProductionNetworkVpcForTokyo" }
+      }
+    },
+    "ProductionPrivateSubnetApNortheast1c": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.2.0/24",
+        "VpcId": { "Ref": "ProductionNetworkVpcForTokyo" }
+      }
+    },
+    "ProductionReservedSubnetWithNoResources": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.0.9.0/24",
+        "VpcId": { "Ref": "ProductionNetworkVpcForTokyo" }
+      }
+    },
+    "StagingPublicSubnetApNortheast1a": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "CidrBlock": "10.1.1.0/24",
+        "VpcId": { "Ref": "StagingNetworkVpcForTokyo" }
+      }
+    },
+    "ProductionWebServerInstanceOne": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.small",
+        "SubnetId": { "Ref": "ProductionPublicSubnetApNortheast1a" }
+      }
+    },
+    "ProductionAppServerInstanceOne": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.medium",
+        "SubnetId": { "Ref": "ProductionPrivateSubnetApNortheast1c" }
+      }
+    },
+    "StagingWebServerInstanceOne": {
+      "Type": "AWS::EC2::Instance",
+      "Properties": {
+        "InstanceType": "t3.micro",
+        "SubnetId": { "Ref": "StagingPublicSubnetApNortheast1a" }
+      }
+    }
+  }
+}

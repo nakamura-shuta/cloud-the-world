@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/sim_core", "crates/iac_core", "crates/game_app", "crates/sprite_prep"]
+
+[workspace.package]
+rust-version = "1.95"
+license = "MIT"
+edition = "2024"
+
+# Bevy推奨のdevビルド設定: 自分のコードは軽く、依存は最適化
+[profile.dev]
+opt-level = 1
+# **デバッグ情報は行番号中心にする**（2026-08-05）。リンクが速くなり `target/` も小さくなる。
+# **代償**: パニックのバックトレースと行番号は残るが、
+# **デバッガでローカル変数を詳しく見る用途は弱くなる**（docs/11 §2.2）
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# ⚠️ **テストのビルドだけ最適化を切る**（2026-09-01・docs/23 §実施順6-3）。
+#
+# ⛔ **`[profile.test]` は `[profile.dev]` を継承する**ので、指定しないと
+# **`opt-level = 1` のまま `game_app` の lib を codegen し、1行直すたびに 781秒**かかっていた。
+# ⚠️ **実測（同一条件の warm→dirty）**:
+#
+#   dirty build   781.4秒 → **35.8秒**
+#   テスト実行     +2秒程度（全16 target・2,157本の合計で 6秒）
+#   総時間        約782秒 → **約38秒**（**20倍**）
+#
+# ⚠️ **`cargo run`（ゲーム本体）には影響しない**——**あちらは `[profile.dev]` の `opt-level = 1`**。
+# ⚠️ **見直す条件**: **計算の重いテストが増えて実行時間が効いてきたとき**
+# （**現状 `sim_core` の `billing`・`shape` が約4倍。それでも1秒未満**）。
+[profile.test]
+opt-level = 0

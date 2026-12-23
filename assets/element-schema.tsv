@@ -1,0 +1,1812 @@
+# 要素スキーマ（ネスト型の中身。docs/38 §5.2）
+#
+# **このファイルは自動生成**。手で編集しない——`property_ledger.py` が
+# 台帳と**同じ実行の中で**書き出す（走らせ忘れを増やさないため）。
+#
+# ⚠️ **引くときは `(cfn_resource, element_type)`**——要素型の名前は一意ではない。
+#     `EphemeralStorage` は Lambda が `{Size}`・ECS が `{SizeInGiB}` で中身が違う。
+#     ⚠️ **名前だけで引くと、嘘の必須が出る**（docs/38 §3.3）。
+#
+# ⚠️ **1段だけ**（`definitions` を辿らない）——辿ると 146 → 387 組へ増える。
+#
+# 再生成: python3 tools/property_ledger.py <schema_dir> assets/property-ledger.tsv
+#
+cfn_resource	element_type	field	required	type
+AWS::ApiGatewayV2::Api	BodyS3Location	Bucket		string
+AWS::ApiGatewayV2::Api	BodyS3Location	Etag		string
+AWS::ApiGatewayV2::Api	BodyS3Location	Key		string
+AWS::ApiGatewayV2::Api	BodyS3Location	Version		string
+AWS::ApiGatewayV2::Api	Cors	AllowCredentials		boolean
+AWS::ApiGatewayV2::Api	Cors	AllowHeaders		array<string>
+AWS::ApiGatewayV2::Api	Cors	AllowMethods		array<string>
+AWS::ApiGatewayV2::Api	Cors	AllowOrigins		array<string>
+AWS::ApiGatewayV2::Api	Cors	ExposeHeaders		array<string>
+AWS::ApiGatewayV2::Api	Cors	MaxAge		integer
+AWS::ApiGatewayV2::Integration	ResponseParameter	Destination		string
+AWS::ApiGatewayV2::Integration	ResponseParameter	Source		string
+AWS::ApiGatewayV2::Integration	ResponseParameterMap	ResponseParameters		ResponseParameterList
+AWS::ApiGatewayV2::Integration	Tag	Key	required	string
+AWS::ApiGatewayV2::Integration	Tag	Value	required	string
+AWS::ApiGatewayV2::Integration	TlsConfig	ServerNameToVerify		string
+AWS::ApiGatewayV2::Route	ParameterConstraints	Required	required	boolean
+AWS::ApiGatewayV2::Stage	AccessLogSettings	DestinationArn		string
+AWS::ApiGatewayV2::Stage	AccessLogSettings	Format		string
+AWS::ApiGatewayV2::Stage	RouteSettings	DataTraceEnabled		boolean
+AWS::ApiGatewayV2::Stage	RouteSettings	DetailedMetricsEnabled		boolean
+AWS::ApiGatewayV2::Stage	RouteSettings	LoggingLevel		string
+AWS::ApiGatewayV2::Stage	RouteSettings	ThrottlingBurstLimit		integer
+AWS::ApiGatewayV2::Stage	RouteSettings	ThrottlingRateLimit		number
+AWS::AutoScaling::AutoScalingGroup	AcceleratorCountRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	AcceleratorCountRequest	Min		integer
+AWS::AutoScaling::AutoScalingGroup	AcceleratorTotalMemoryMiBRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	AcceleratorTotalMemoryMiBRequest	Min		integer
+AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneDistribution	CapacityDistributionStrategy		enum(balanced-best-effort,balanced-only,reservations-then-balanced)
+AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneImpairmentPolicy	ImpairedZoneHealthCheckBehavior	required	enum(IgnoreUnhealthy,ReplaceUnhealthy)
+AWS::AutoScaling::AutoScalingGroup	AvailabilityZoneImpairmentPolicy	ZonalShiftEnabled	required	boolean
+AWS::AutoScaling::AutoScalingGroup	BaselineEbsBandwidthMbpsRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	BaselineEbsBandwidthMbpsRequest	Min		integer
+AWS::AutoScaling::AutoScalingGroup	BaselinePerformanceFactorsRequest	Cpu		CpuPerformanceFactorRequest
+AWS::AutoScaling::AutoScalingGroup	CapacityReservationSpecification	CapacityReservationPreference	required	string
+AWS::AutoScaling::AutoScalingGroup	CapacityReservationSpecification	CapacityReservationTarget		CapacityReservationTarget
+AWS::AutoScaling::AutoScalingGroup	CapacityReservationTarget	CapacityReservationIds		CapacityReservationIds
+AWS::AutoScaling::AutoScalingGroup	CapacityReservationTarget	CapacityReservationResourceGroupArns		CapacityReservationResourceGroupArns
+AWS::AutoScaling::AutoScalingGroup	CpuPerformanceFactorRequest	References		PerformanceFactorReferenceSetRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceLifecyclePolicy	RetentionTriggers		RetentionTriggers
+AWS::AutoScaling::AutoScalingGroup	InstanceMaintenancePolicy	MaxHealthyPercentage		integer
+AWS::AutoScaling::AutoScalingGroup	InstanceMaintenancePolicy	MinHealthyPercentage		integer
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AcceleratorCount		AcceleratorCountRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AcceleratorManufacturers		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AcceleratorNames		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AcceleratorTotalMemoryMiB		AcceleratorTotalMemoryMiBRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AcceleratorTypes		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	AllowedInstanceTypes		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	BareMetal		string
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	BaselineEbsBandwidthMbps		BaselineEbsBandwidthMbpsRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	BaselinePerformanceFactors		BaselinePerformanceFactorsRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	BurstablePerformance		string
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	CpuManufacturers		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	ExcludedInstanceTypes		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	InstanceGenerations		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	LocalStorage		string
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	LocalStorageTypes		array<string>
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	MaxSpotPriceAsPercentageOfOptimalOnDemandPrice		integer
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	MemoryGiBPerVCpu		MemoryGiBPerVCpuRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	MemoryMiB	required	MemoryMiBRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	NetworkBandwidthGbps		NetworkBandwidthGbpsRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	NetworkInterfaceCount		NetworkInterfaceCountRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	OnDemandMaxPricePercentageOverLowestPrice		integer
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	RequireHibernateSupport		boolean
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	SpotMaxPricePercentageOverLowestPrice		integer
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	TotalLocalStorageGB		TotalLocalStorageGBRequest
+AWS::AutoScaling::AutoScalingGroup	InstanceRequirements	VCpuCount	required	VCpuCountRequest
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	OnDemandAllocationStrategy		string
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	OnDemandBaseCapacity		integer
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	OnDemandPercentageAboveBaseCapacity		integer
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	SpotAllocationStrategy		string
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	SpotInstancePools		integer
+AWS::AutoScaling::AutoScalingGroup	InstancesDistribution	SpotMaxPrice		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplate	LaunchTemplateSpecification	required	LaunchTemplateSpecification
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplate	Overrides		array<LaunchTemplateOverrides>
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateOverrides	ImageId		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateOverrides	InstanceRequirements		InstanceRequirements
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateOverrides	InstanceType		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateOverrides	LaunchTemplateSpecification		LaunchTemplateSpecification
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateOverrides	WeightedCapacity		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateSpecification	LaunchTemplateId		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateSpecification	LaunchTemplateName		string
+AWS::AutoScaling::AutoScalingGroup	LaunchTemplateSpecification	Version	required	string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	DefaultResult		string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	HeartbeatTimeout		integer
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	LifecycleHookName	required	string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	LifecycleTransition	required	string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	NotificationMetadata		string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	NotificationTargetARN		string
+AWS::AutoScaling::AutoScalingGroup	LifecycleHookSpecification	RoleARN		string
+AWS::AutoScaling::AutoScalingGroup	MemoryGiBPerVCpuRequest	Max		number
+AWS::AutoScaling::AutoScalingGroup	MemoryGiBPerVCpuRequest	Min		number
+AWS::AutoScaling::AutoScalingGroup	MemoryMiBRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	MemoryMiBRequest	Min		integer
+AWS::AutoScaling::AutoScalingGroup	MetricsCollection	Granularity	required	string
+AWS::AutoScaling::AutoScalingGroup	MetricsCollection	Metrics		array<string>
+AWS::AutoScaling::AutoScalingGroup	MixedInstancesPolicy	InstancesDistribution		InstancesDistribution
+AWS::AutoScaling::AutoScalingGroup	MixedInstancesPolicy	LaunchTemplate	required	LaunchTemplate
+AWS::AutoScaling::AutoScalingGroup	NetworkBandwidthGbpsRequest	Max		number
+AWS::AutoScaling::AutoScalingGroup	NetworkBandwidthGbpsRequest	Min		number
+AWS::AutoScaling::AutoScalingGroup	NetworkInterfaceCountRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	NetworkInterfaceCountRequest	Min		integer
+AWS::AutoScaling::AutoScalingGroup	NotificationConfiguration	NotificationTypes		array<string>
+AWS::AutoScaling::AutoScalingGroup	NotificationConfiguration	TopicARN	required	array|string
+AWS::AutoScaling::AutoScalingGroup	PerformanceFactorReferenceRequest	InstanceFamily		string
+AWS::AutoScaling::AutoScalingGroup	RetentionTriggers	TerminateHookAbandon		string
+AWS::AutoScaling::AutoScalingGroup	TagProperty	Key	required	string
+AWS::AutoScaling::AutoScalingGroup	TagProperty	PropagateAtLaunch	required	boolean
+AWS::AutoScaling::AutoScalingGroup	TagProperty	Value	required	string
+AWS::AutoScaling::AutoScalingGroup	TotalLocalStorageGBRequest	Max		number
+AWS::AutoScaling::AutoScalingGroup	TotalLocalStorageGBRequest	Min		number
+AWS::AutoScaling::AutoScalingGroup	TrafficSourceIdentifier	Identifier	required	string
+AWS::AutoScaling::AutoScalingGroup	TrafficSourceIdentifier	Type	required	string
+AWS::AutoScaling::AutoScalingGroup	VCpuCountRequest	Max		integer
+AWS::AutoScaling::AutoScalingGroup	VCpuCountRequest	Min		integer
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Dimensions		array<MetricDimension>
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	MetricName		string
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Metrics		array<TargetTrackingMetricDataQuery>
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Namespace		string
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Period		integer
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Statistic		string
+AWS::AutoScaling::ScalingPolicy	CustomizedMetricSpecification	Unit		string
+AWS::AutoScaling::ScalingPolicy	Metric	Dimensions		array<MetricDimension>
+AWS::AutoScaling::ScalingPolicy	Metric	MetricName	required	string
+AWS::AutoScaling::ScalingPolicy	Metric	Namespace	required	string
+AWS::AutoScaling::ScalingPolicy	MetricDataQuery	Expression		string
+AWS::AutoScaling::ScalingPolicy	MetricDataQuery	Id	required	string
+AWS::AutoScaling::ScalingPolicy	MetricDataQuery	Label		string
+AWS::AutoScaling::ScalingPolicy	MetricDataQuery	MetricStat		MetricStat
+AWS::AutoScaling::ScalingPolicy	MetricDataQuery	ReturnData		boolean
+AWS::AutoScaling::ScalingPolicy	MetricDimension	Name	required	string
+AWS::AutoScaling::ScalingPolicy	MetricDimension	Value	required	string
+AWS::AutoScaling::ScalingPolicy	MetricStat	Metric	required	Metric
+AWS::AutoScaling::ScalingPolicy	MetricStat	Stat	required	string
+AWS::AutoScaling::ScalingPolicy	MetricStat	Unit		string
+AWS::AutoScaling::ScalingPolicy	PredefinedMetricSpecification	PredefinedMetricType	required	string
+AWS::AutoScaling::ScalingPolicy	PredefinedMetricSpecification	ResourceLabel		string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	MaxCapacityBreachBehavior		string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	MaxCapacityBuffer		integer
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	MetricSpecifications	required	array<PredictiveScalingMetricSpecification>
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	Mode		string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingConfiguration	SchedulingBufferTime		integer
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingCustomizedCapacityMetric	MetricDataQueries	required	array<MetricDataQuery>
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingCustomizedLoadMetric	MetricDataQueries	required	array<MetricDataQuery>
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingCustomizedScalingMetric	MetricDataQueries	required	array<MetricDataQuery>
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	CustomizedCapacityMetricSpecification		PredictiveScalingCustomizedCapacityMetric
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	CustomizedLoadMetricSpecification		PredictiveScalingCustomizedLoadMetric
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	CustomizedScalingMetricSpecification		PredictiveScalingCustomizedScalingMetric
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	PredefinedLoadMetricSpecification		PredictiveScalingPredefinedLoadMetric
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	PredefinedMetricPairSpecification		PredictiveScalingPredefinedMetricPair
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	PredefinedScalingMetricSpecification		PredictiveScalingPredefinedScalingMetric
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingMetricSpecification	TargetValue	required	number
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedLoadMetric	PredefinedMetricType	required	string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedLoadMetric	ResourceLabel		string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedMetricPair	PredefinedMetricType	required	string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedMetricPair	ResourceLabel		string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedScalingMetric	PredefinedMetricType	required	string
+AWS::AutoScaling::ScalingPolicy	PredictiveScalingPredefinedScalingMetric	ResourceLabel		string
+AWS::AutoScaling::ScalingPolicy	StepAdjustment	MetricIntervalLowerBound		number
+AWS::AutoScaling::ScalingPolicy	StepAdjustment	MetricIntervalUpperBound		number
+AWS::AutoScaling::ScalingPolicy	StepAdjustment	ScalingAdjustment	required	integer
+AWS::AutoScaling::ScalingPolicy	TargetTrackingConfiguration	CustomizedMetricSpecification		CustomizedMetricSpecification
+AWS::AutoScaling::ScalingPolicy	TargetTrackingConfiguration	DisableScaleIn		boolean
+AWS::AutoScaling::ScalingPolicy	TargetTrackingConfiguration	PredefinedMetricSpecification		PredefinedMetricSpecification
+AWS::AutoScaling::ScalingPolicy	TargetTrackingConfiguration	TargetValue	required	number
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	Expression		string
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	Id	required	string
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	Label		string
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	MetricStat		TargetTrackingMetricStat
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	Period		integer
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricDataQuery	ReturnData		boolean
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricStat	Metric	required	Metric
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricStat	Period		integer
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricStat	Stat	required	string
+AWS::AutoScaling::ScalingPolicy	TargetTrackingMetricStat	Unit		string
+AWS::Bedrock::Agent	AgentActionGroup	ActionGroupExecutor		ActionGroupExecutor
+AWS::Bedrock::Agent	AgentActionGroup	ActionGroupName	required	string
+AWS::Bedrock::Agent	AgentActionGroup	ActionGroupState		ActionGroupState
+AWS::Bedrock::Agent	AgentActionGroup	ApiSchema		APISchema
+AWS::Bedrock::Agent	AgentActionGroup	Description		string
+AWS::Bedrock::Agent	AgentActionGroup	FunctionSchema		FunctionSchema
+AWS::Bedrock::Agent	AgentActionGroup	ParentActionGroupSignature		ActionGroupSignature
+AWS::Bedrock::Agent	AgentActionGroup	SkipResourceInUseCheckOnDelete		boolean
+AWS::Bedrock::Agent	AgentCollaborator	AgentDescriptor	required	object
+AWS::Bedrock::Agent	AgentCollaborator	CollaborationInstruction	required	string
+AWS::Bedrock::Agent	AgentCollaborator	CollaboratorName	required	string
+AWS::Bedrock::Agent	AgentCollaborator	RelayConversationHistory		RelayConversationHistory
+AWS::Bedrock::Agent	AgentKnowledgeBase	Description	required	string
+AWS::Bedrock::Agent	AgentKnowledgeBase	KnowledgeBaseId	required	string
+AWS::Bedrock::Agent	AgentKnowledgeBase	KnowledgeBaseState		KnowledgeBaseState
+AWS::Bedrock::Agent	CustomOrchestration	Executor		OrchestrationExecutor
+AWS::Bedrock::Agent	Function	Description		string
+AWS::Bedrock::Agent	Function	Name	required	string
+AWS::Bedrock::Agent	Function	Parameters		ParameterMap
+AWS::Bedrock::Agent	Function	RequireConfirmation		RequireConfirmation
+AWS::Bedrock::Agent	FunctionSchema	Functions	required	array<Function>
+AWS::Bedrock::Agent	GuardrailConfiguration	GuardrailIdentifier		string
+AWS::Bedrock::Agent	GuardrailConfiguration	GuardrailVersion		string
+AWS::Bedrock::Agent	InferenceConfiguration	MaximumLength		number
+AWS::Bedrock::Agent	InferenceConfiguration	StopSequences		array<string>
+AWS::Bedrock::Agent	InferenceConfiguration	Temperature		number
+AWS::Bedrock::Agent	InferenceConfiguration	TopK		number
+AWS::Bedrock::Agent	InferenceConfiguration	TopP		number
+AWS::Bedrock::Agent	MemoryConfiguration	EnabledMemoryTypes		EnabledMemoryTypes
+AWS::Bedrock::Agent	MemoryConfiguration	SessionSummaryConfiguration		SessionSummaryConfiguration
+AWS::Bedrock::Agent	MemoryConfiguration	StorageDays		number
+AWS::Bedrock::Agent	OrchestrationExecutor	Lambda	required	string
+AWS::Bedrock::Agent	ParameterDetail	Description		string
+AWS::Bedrock::Agent	ParameterDetail	Required		boolean
+AWS::Bedrock::Agent	ParameterDetail	Type	required	Type
+AWS::Bedrock::Agent	PromptConfiguration	AdditionalModelRequestFields		AdditionalModelRequestFields
+AWS::Bedrock::Agent	PromptConfiguration	BasePromptTemplate		string
+AWS::Bedrock::Agent	PromptConfiguration	FoundationModel		FoundationModel
+AWS::Bedrock::Agent	PromptConfiguration	InferenceConfiguration		InferenceConfiguration
+AWS::Bedrock::Agent	PromptConfiguration	ParserMode		CreationMode
+AWS::Bedrock::Agent	PromptConfiguration	PromptCreationMode		CreationMode
+AWS::Bedrock::Agent	PromptConfiguration	PromptState		PromptState
+AWS::Bedrock::Agent	PromptConfiguration	PromptType		PromptType
+AWS::Bedrock::Agent	PromptOverrideConfiguration	OverrideLambda		string
+AWS::Bedrock::Agent	PromptOverrideConfiguration	PromptConfigurations	required	array<PromptConfiguration>
+AWS::Bedrock::Agent	S3Identifier	S3BucketName		string
+AWS::Bedrock::Agent	S3Identifier	S3ObjectKey		string
+AWS::Bedrock::Agent	SessionSummaryConfiguration	MaxRecentSessions		number
+AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileModel	ModelArn		string
+AWS::Bedrock::ApplicationInferenceProfile	InferenceProfileModelSource	CopyFrom	required	string
+AWS::Bedrock::ApplicationInferenceProfile	Tag	Key	required	string
+AWS::Bedrock::ApplicationInferenceProfile	Tag	Value	required	string
+AWS::Bedrock::DataSource	AudioExtractionConfiguration	AudioExtractionStatus	required	EnabledOrDisabledState
+AWS::Bedrock::DataSource	BedrockDataAutomationConfiguration	ParsingModality		ParsingModality
+AWS::Bedrock::DataSource	BedrockFoundationModelConfiguration	ModelArn	required	ModelArn
+AWS::Bedrock::DataSource	BedrockFoundationModelConfiguration	ParsingModality		ParsingModality
+AWS::Bedrock::DataSource	BedrockFoundationModelConfiguration	ParsingPrompt		ParsingPrompt
+AWS::Bedrock::DataSource	BedrockFoundationModelContextEnrichmentConfiguration	EnrichmentStrategyConfiguration	required	EnrichmentStrategyConfiguration
+AWS::Bedrock::DataSource	BedrockFoundationModelContextEnrichmentConfiguration	ModelArn	required	ModelArn
+AWS::Bedrock::DataSource	ChunkingConfiguration	ChunkingStrategy	required	ChunkingStrategy
+AWS::Bedrock::DataSource	ChunkingConfiguration	FixedSizeChunkingConfiguration		FixedSizeChunkingConfiguration
+AWS::Bedrock::DataSource	ChunkingConfiguration	HierarchicalChunkingConfiguration		HierarchicalChunkingConfiguration
+AWS::Bedrock::DataSource	ChunkingConfiguration	SemanticChunkingConfiguration		SemanticChunkingConfiguration
+AWS::Bedrock::DataSource	ConfluenceCrawlerConfiguration	FilterConfiguration		CrawlFilterConfiguration
+AWS::Bedrock::DataSource	ConfluenceDataSourceConfiguration	CrawlerConfiguration		ConfluenceCrawlerConfiguration
+AWS::Bedrock::DataSource	ConfluenceDataSourceConfiguration	SourceConfiguration	required	ConfluenceSourceConfiguration
+AWS::Bedrock::DataSource	ConfluenceSourceConfiguration	AuthType	required	enum(BASIC,OAUTH2_CLIENT_CREDENTIALS)
+AWS::Bedrock::DataSource	ConfluenceSourceConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::DataSource	ConfluenceSourceConfiguration	HostType	required	enum(SAAS)
+AWS::Bedrock::DataSource	ConfluenceSourceConfiguration	HostUrl	required	string
+AWS::Bedrock::DataSource	ContextEnrichmentConfiguration	BedrockFoundationModelConfiguration		BedrockFoundationModelContextEnrichmentConfiguration
+AWS::Bedrock::DataSource	ContextEnrichmentConfiguration	Type	required	ContextEnrichmentType
+AWS::Bedrock::DataSource	CrawlFilterConfiguration	PatternObjectFilter		PatternObjectFilterConfiguration
+AWS::Bedrock::DataSource	CrawlFilterConfiguration	Type	required	enum(PATTERN)
+AWS::Bedrock::DataSource	CustomTransformationConfiguration	IntermediateStorage	required	IntermediateStorage
+AWS::Bedrock::DataSource	CustomTransformationConfiguration	Transformations	required	array<Transformation>
+AWS::Bedrock::DataSource	DataSourceConfiguration	ConfluenceConfiguration		ConfluenceDataSourceConfiguration
+AWS::Bedrock::DataSource	DataSourceConfiguration	ManagedKnowledgeBaseConnectorConfiguration		ManagedKnowledgeBaseConnectorConfiguration
+AWS::Bedrock::DataSource	DataSourceConfiguration	S3Configuration		S3DataSourceConfiguration
+AWS::Bedrock::DataSource	DataSourceConfiguration	SalesforceConfiguration		SalesforceDataSourceConfiguration
+AWS::Bedrock::DataSource	DataSourceConfiguration	SharePointConfiguration		SharePointDataSourceConfiguration
+AWS::Bedrock::DataSource	DataSourceConfiguration	Type	required	DataSourceType
+AWS::Bedrock::DataSource	DataSourceConfiguration	WebConfiguration		WebDataSourceConfiguration
+AWS::Bedrock::DataSource	DeletionProtectionConfiguration	DeletionProtectionStatus	required	EnabledOrDisabledState
+AWS::Bedrock::DataSource	DeletionProtectionConfiguration	DeletionProtectionThreshold		integer
+AWS::Bedrock::DataSource	EnrichmentStrategyConfiguration	Method	required	EnrichmentStrategyMethod
+AWS::Bedrock::DataSource	FixedSizeChunkingConfiguration	MaxTokens	required	integer
+AWS::Bedrock::DataSource	FixedSizeChunkingConfiguration	OverlapPercentage	required	integer
+AWS::Bedrock::DataSource	HierarchicalChunkingConfiguration	LevelConfigurations	required	array<HierarchicalChunkingLevelConfiguration>
+AWS::Bedrock::DataSource	HierarchicalChunkingConfiguration	OverlapTokens	required	integer
+AWS::Bedrock::DataSource	HierarchicalChunkingLevelConfiguration	MaxTokens	required	integer
+AWS::Bedrock::DataSource	ImageExtractionConfiguration	ImageExtractionStatus	required	EnabledOrDisabledState
+AWS::Bedrock::DataSource	IntermediateStorage	S3Location	required	S3Location
+AWS::Bedrock::DataSource	ManagedKnowledgeBaseConnectorConfiguration	ConnectorParameters		object
+AWS::Bedrock::DataSource	ManagedKnowledgeBaseConnectorConfiguration	DeletionProtectionConfiguration		DeletionProtectionConfiguration
+AWS::Bedrock::DataSource	ManagedKnowledgeBaseConnectorConfiguration	MediaExtractionConfiguration		MediaExtractionConfiguration
+AWS::Bedrock::DataSource	MediaExtractionConfiguration	AudioExtractionConfiguration		AudioExtractionConfiguration
+AWS::Bedrock::DataSource	MediaExtractionConfiguration	ImageExtractionConfiguration		ImageExtractionConfiguration
+AWS::Bedrock::DataSource	MediaExtractionConfiguration	VideoExtractionConfiguration		VideoExtractionConfiguration
+AWS::Bedrock::DataSource	ParsingConfiguration	BedrockDataAutomationConfiguration		BedrockDataAutomationConfiguration
+AWS::Bedrock::DataSource	ParsingConfiguration	BedrockFoundationModelConfiguration		BedrockFoundationModelConfiguration
+AWS::Bedrock::DataSource	ParsingConfiguration	ParsingStrategy	required	ParsingStrategy
+AWS::Bedrock::DataSource	ParsingPrompt	ParsingPromptText	required	string
+AWS::Bedrock::DataSource	PatternObjectFilter	ExclusionFilters		FilterList
+AWS::Bedrock::DataSource	PatternObjectFilter	InclusionFilters		FilterList
+AWS::Bedrock::DataSource	PatternObjectFilter	ObjectType	required	string
+AWS::Bedrock::DataSource	PatternObjectFilterConfiguration	Filters	required	PatternObjectFilterList
+AWS::Bedrock::DataSource	S3DataSourceConfiguration	BucketArn	required	string
+AWS::Bedrock::DataSource	S3DataSourceConfiguration	BucketOwnerAccountId		string
+AWS::Bedrock::DataSource	S3DataSourceConfiguration	InclusionPrefixes		array<string>
+AWS::Bedrock::DataSource	S3Location	URI	required	string
+AWS::Bedrock::DataSource	SalesforceCrawlerConfiguration	FilterConfiguration		CrawlFilterConfiguration
+AWS::Bedrock::DataSource	SalesforceDataSourceConfiguration	CrawlerConfiguration		SalesforceCrawlerConfiguration
+AWS::Bedrock::DataSource	SalesforceDataSourceConfiguration	SourceConfiguration	required	SalesforceSourceConfiguration
+AWS::Bedrock::DataSource	SalesforceSourceConfiguration	AuthType	required	enum(OAUTH2_CLIENT_CREDENTIALS)
+AWS::Bedrock::DataSource	SalesforceSourceConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::DataSource	SalesforceSourceConfiguration	HostUrl	required	string
+AWS::Bedrock::DataSource	SeedUrl	Url	required	string
+AWS::Bedrock::DataSource	SemanticChunkingConfiguration	BreakpointPercentileThreshold	required	integer
+AWS::Bedrock::DataSource	SemanticChunkingConfiguration	BufferSize	required	integer
+AWS::Bedrock::DataSource	SemanticChunkingConfiguration	MaxTokens	required	integer
+AWS::Bedrock::DataSource	ServerSideEncryptionConfiguration	KmsKeyArn		string
+AWS::Bedrock::DataSource	SharePointCrawlerConfiguration	FilterConfiguration		CrawlFilterConfiguration
+AWS::Bedrock::DataSource	SharePointDataSourceConfiguration	CrawlerConfiguration		SharePointCrawlerConfiguration
+AWS::Bedrock::DataSource	SharePointDataSourceConfiguration	SourceConfiguration	required	SharePointSourceConfiguration
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	AuthType	required	enum(OAUTH2_CLIENT_CREDENTIALS,OAUTH2_SHAREPOINT_APP_ONLY_CLIENT_CREDENTIALS)
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	Domain	required	string
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	HostType	required	enum(ONLINE)
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	SiteUrls	required	array<string>
+AWS::Bedrock::DataSource	SharePointSourceConfiguration	TenantId		string
+AWS::Bedrock::DataSource	Transformation	StepToApply	required	enum(POST_CHUNKING)
+AWS::Bedrock::DataSource	Transformation	TransformationFunction	required	TransformationFunction
+AWS::Bedrock::DataSource	TransformationFunction	TransformationLambdaConfiguration	required	TransformationLambdaConfiguration
+AWS::Bedrock::DataSource	TransformationLambdaConfiguration	LambdaArn	required	string
+AWS::Bedrock::DataSource	UrlConfiguration	SeedUrls	required	SeedUrls
+AWS::Bedrock::DataSource	VectorIngestionConfiguration	ChunkingConfiguration		ChunkingConfiguration
+AWS::Bedrock::DataSource	VectorIngestionConfiguration	ContextEnrichmentConfiguration		ContextEnrichmentConfiguration
+AWS::Bedrock::DataSource	VectorIngestionConfiguration	CustomTransformationConfiguration		CustomTransformationConfiguration
+AWS::Bedrock::DataSource	VectorIngestionConfiguration	ParsingConfiguration		ParsingConfiguration
+AWS::Bedrock::DataSource	VideoExtractionConfiguration	VideoExtractionStatus	required	EnabledOrDisabledState
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	CrawlerLimits		WebCrawlerLimits
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	ExclusionFilters		FilterList
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	InclusionFilters		FilterList
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	Scope		WebScopeType
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	UserAgent		string
+AWS::Bedrock::DataSource	WebCrawlerConfiguration	UserAgentHeader		string
+AWS::Bedrock::DataSource	WebCrawlerLimits	MaxPages		integer
+AWS::Bedrock::DataSource	WebCrawlerLimits	RateLimit		integer
+AWS::Bedrock::DataSource	WebDataSourceConfiguration	CrawlerConfiguration		WebCrawlerConfiguration
+AWS::Bedrock::DataSource	WebDataSourceConfiguration	SourceConfiguration	required	WebSourceConfiguration
+AWS::Bedrock::DataSource	WebSourceConfiguration	UrlConfiguration	required	UrlConfiguration
+AWS::Bedrock::KnowledgeBase	AudioConfiguration	SegmentationConfiguration	required	AudioSegmentationConfiguration
+AWS::Bedrock::KnowledgeBase	AudioSegmentationConfiguration	FixedLengthDuration	required	FixedLengthDuration
+AWS::Bedrock::KnowledgeBase	BedrockEmbeddingModelConfiguration	Audio		AudioConfigurations
+AWS::Bedrock::KnowledgeBase	BedrockEmbeddingModelConfiguration	Dimensions		integer
+AWS::Bedrock::KnowledgeBase	BedrockEmbeddingModelConfiguration	EmbeddingDataType		enum(FLOAT32,BINARY)
+AWS::Bedrock::KnowledgeBase	BedrockEmbeddingModelConfiguration	Video		VideoConfigurations
+AWS::Bedrock::KnowledgeBase	CuratedQuery	NaturalLanguage	required	NaturalLanguageString
+AWS::Bedrock::KnowledgeBase	CuratedQuery	Sql	required	SqlString
+AWS::Bedrock::KnowledgeBase	EmbeddingModelConfiguration	BedrockEmbeddingModelConfiguration		BedrockEmbeddingModelConfiguration
+AWS::Bedrock::KnowledgeBase	KendraKnowledgeBaseConfiguration	KendraIndexArn	required	KendraIndexArn
+AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	KendraKnowledgeBaseConfiguration		KendraKnowledgeBaseConfiguration
+AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	ManagedKnowledgeBaseConfiguration		ManagedKnowledgeBaseConfiguration
+AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	SqlKnowledgeBaseConfiguration		SqlKnowledgeBaseConfiguration
+AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	Type	required	KnowledgeBaseType
+AWS::Bedrock::KnowledgeBase	KnowledgeBaseConfiguration	VectorKnowledgeBaseConfiguration		VectorKnowledgeBaseConfiguration
+AWS::Bedrock::KnowledgeBase	ManagedKnowledgeBaseConfiguration	EmbeddingModelArn		string
+AWS::Bedrock::KnowledgeBase	ManagedKnowledgeBaseConfiguration	EmbeddingModelConfiguration		EmbeddingModelConfiguration
+AWS::Bedrock::KnowledgeBase	ManagedKnowledgeBaseConfiguration	EmbeddingModelType		EmbeddingModelType
+AWS::Bedrock::KnowledgeBase	ManagedKnowledgeBaseConfiguration	ServerSideEncryptionConfiguration		ManagedKnowledgeBaseServerSideEncryptionConfiguration
+AWS::Bedrock::KnowledgeBase	ManagedKnowledgeBaseServerSideEncryptionConfiguration	KmsKeyArn		string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	CollectionName	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	DatabaseName	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	Endpoint	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	EndpointServiceName		string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	FieldMapping	required	MongoDbAtlasFieldMapping
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	TextIndexName		string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasConfiguration	VectorIndexName	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	MongoDbAtlasFieldMapping	VectorField	required	string
+AWS::Bedrock::KnowledgeBase	NeptuneAnalyticsConfiguration	FieldMapping	required	NeptuneAnalyticsFieldMapping
+AWS::Bedrock::KnowledgeBase	NeptuneAnalyticsConfiguration	GraphArn	required	string
+AWS::Bedrock::KnowledgeBase	NeptuneAnalyticsFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	NeptuneAnalyticsFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterConfiguration	DomainArn	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterConfiguration	DomainEndpoint	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterConfiguration	FieldMapping	required	OpenSearchManagedClusterFieldMapping
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterConfiguration	VectorIndexName	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchManagedClusterFieldMapping	VectorField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessConfiguration	CollectionArn	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessConfiguration	FieldMapping	required	OpenSearchServerlessFieldMapping
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessConfiguration	VectorIndexName	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	OpenSearchServerlessFieldMapping	VectorField	required	string
+AWS::Bedrock::KnowledgeBase	PineconeConfiguration	ConnectionString	required	string
+AWS::Bedrock::KnowledgeBase	PineconeConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::KnowledgeBase	PineconeConfiguration	FieldMapping	required	PineconeFieldMapping
+AWS::Bedrock::KnowledgeBase	PineconeConfiguration	Namespace		string
+AWS::Bedrock::KnowledgeBase	PineconeFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	PineconeFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	QueryGenerationColumn	Description		DescriptionString
+AWS::Bedrock::KnowledgeBase	QueryGenerationColumn	Inclusion		InclusionType
+AWS::Bedrock::KnowledgeBase	QueryGenerationColumn	Name		QueryGenerationColumnName
+AWS::Bedrock::KnowledgeBase	QueryGenerationConfiguration	ExecutionTimeoutSeconds		QueryExecutionTimeoutSeconds
+AWS::Bedrock::KnowledgeBase	QueryGenerationConfiguration	GenerationContext		QueryGenerationContext
+AWS::Bedrock::KnowledgeBase	QueryGenerationContext	CuratedQueries		CuratedQueries
+AWS::Bedrock::KnowledgeBase	QueryGenerationContext	Tables		QueryGenerationTables
+AWS::Bedrock::KnowledgeBase	QueryGenerationTable	Columns		QueryGenerationColumns
+AWS::Bedrock::KnowledgeBase	QueryGenerationTable	Description		DescriptionString
+AWS::Bedrock::KnowledgeBase	QueryGenerationTable	Inclusion		InclusionType
+AWS::Bedrock::KnowledgeBase	QueryGenerationTable	Name	required	QueryGenerationTableName
+AWS::Bedrock::KnowledgeBase	RdsConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::KnowledgeBase	RdsConfiguration	DatabaseName	required	string
+AWS::Bedrock::KnowledgeBase	RdsConfiguration	FieldMapping	required	RdsFieldMapping
+AWS::Bedrock::KnowledgeBase	RdsConfiguration	ResourceArn	required	string
+AWS::Bedrock::KnowledgeBase	RdsConfiguration	TableName	required	string
+AWS::Bedrock::KnowledgeBase	RdsFieldMapping	CustomMetadataField		string
+AWS::Bedrock::KnowledgeBase	RdsFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	RdsFieldMapping	PrimaryKeyField	required	string
+AWS::Bedrock::KnowledgeBase	RdsFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	RdsFieldMapping	VectorField	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudConfiguration	CredentialsSecretArn	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudConfiguration	Endpoint	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudConfiguration	FieldMapping	required	RedisEnterpriseCloudFieldMapping
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudConfiguration	VectorIndexName	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudFieldMapping	MetadataField	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudFieldMapping	TextField	required	string
+AWS::Bedrock::KnowledgeBase	RedisEnterpriseCloudFieldMapping	VectorField	required	string
+AWS::Bedrock::KnowledgeBase	RedshiftConfiguration	QueryEngineConfiguration	required	RedshiftQueryEngineConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftConfiguration	QueryGenerationConfiguration		QueryGenerationConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftConfiguration	StorageConfigurations	required	RedshiftQueryEngineStorageConfigurations
+AWS::Bedrock::KnowledgeBase	RedshiftProvisionedAuthConfiguration	DatabaseUser		string
+AWS::Bedrock::KnowledgeBase	RedshiftProvisionedAuthConfiguration	Type	required	RedshiftProvisionedAuthType
+AWS::Bedrock::KnowledgeBase	RedshiftProvisionedAuthConfiguration	UsernamePasswordSecretArn		SecretArn
+AWS::Bedrock::KnowledgeBase	RedshiftProvisionedConfiguration	AuthConfiguration	required	RedshiftProvisionedAuthConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftProvisionedConfiguration	ClusterIdentifier	required	RedshiftClusterIdentifier
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineAwsDataCatalogStorageConfiguration	TableNames	required	AwsDataCatalogTableNames
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineConfiguration	ProvisionedConfiguration		RedshiftProvisionedConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineConfiguration	ServerlessConfiguration		RedshiftServerlessConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineConfiguration	Type	required	RedshiftQueryEngineType
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineRedshiftStorageConfiguration	DatabaseName	required	RedshiftDatabase
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineStorageConfiguration	AwsDataCatalogConfiguration		RedshiftQueryEngineAwsDataCatalogStorageConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineStorageConfiguration	RedshiftConfiguration		RedshiftQueryEngineRedshiftStorageConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftQueryEngineStorageConfiguration	Type	required	RedshiftQueryEngineStorageType
+AWS::Bedrock::KnowledgeBase	RedshiftServerlessAuthConfiguration	Type	required	RedshiftServerlessAuthType
+AWS::Bedrock::KnowledgeBase	RedshiftServerlessAuthConfiguration	UsernamePasswordSecretArn		SecretArn
+AWS::Bedrock::KnowledgeBase	RedshiftServerlessConfiguration	AuthConfiguration	required	RedshiftServerlessAuthConfiguration
+AWS::Bedrock::KnowledgeBase	RedshiftServerlessConfiguration	WorkgroupArn	required	WorkgroupArn
+AWS::Bedrock::KnowledgeBase	S3Location	URI	required	string
+AWS::Bedrock::KnowledgeBase	S3VectorsConfiguration	IndexArn		string
+AWS::Bedrock::KnowledgeBase	S3VectorsConfiguration	IndexName		string
+AWS::Bedrock::KnowledgeBase	S3VectorsConfiguration	VectorBucketArn		string
+AWS::Bedrock::KnowledgeBase	SqlKnowledgeBaseConfiguration	RedshiftConfiguration		RedshiftConfiguration
+AWS::Bedrock::KnowledgeBase	SqlKnowledgeBaseConfiguration	Type	required	QueryEngineType
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	MongoDbAtlasConfiguration		MongoDbAtlasConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	NeptuneAnalyticsConfiguration		NeptuneAnalyticsConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	OpensearchManagedClusterConfiguration		OpenSearchManagedClusterConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	OpensearchServerlessConfiguration		OpenSearchServerlessConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	PineconeConfiguration		PineconeConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	RdsConfiguration		RdsConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	S3VectorsConfiguration		S3VectorsConfiguration
+AWS::Bedrock::KnowledgeBase	StorageConfiguration	Type	required	KnowledgeBaseStorageType
+AWS::Bedrock::KnowledgeBase	SupplementalDataStorageConfiguration	SupplementalDataStorageLocations	required	SupplementalDataStorageLocations
+AWS::Bedrock::KnowledgeBase	SupplementalDataStorageLocation	S3Location		S3Location
+AWS::Bedrock::KnowledgeBase	SupplementalDataStorageLocation	SupplementalDataStorageLocationType	required	SupplementalDataStorageLocationType
+AWS::Bedrock::KnowledgeBase	VectorKnowledgeBaseConfiguration	EmbeddingModelArn	required	string
+AWS::Bedrock::KnowledgeBase	VectorKnowledgeBaseConfiguration	EmbeddingModelConfiguration		EmbeddingModelConfiguration
+AWS::Bedrock::KnowledgeBase	VectorKnowledgeBaseConfiguration	SupplementalDataStorageConfiguration		SupplementalDataStorageConfiguration
+AWS::Bedrock::KnowledgeBase	VideoConfiguration	SegmentationConfiguration	required	VideoSegmentationConfiguration
+AWS::Bedrock::KnowledgeBase	VideoSegmentationConfiguration	FixedLengthDuration	required	FixedLengthDuration
+AWS::CloudFront::CachePolicy	CachePolicyConfig	Comment		string
+AWS::CloudFront::CachePolicy	CachePolicyConfig	DefaultTTL	required	number
+AWS::CloudFront::CachePolicy	CachePolicyConfig	MaxTTL	required	number
+AWS::CloudFront::CachePolicy	CachePolicyConfig	MinTTL	required	number
+AWS::CloudFront::CachePolicy	CachePolicyConfig	Name	required	string
+AWS::CloudFront::CachePolicy	CachePolicyConfig	ParametersInCacheKeyAndForwardedToOrigin	required	ParametersInCacheKeyAndForwardedToOrigin
+AWS::CloudFront::CachePolicy	CookiesConfig	CookieBehavior	required	string
+AWS::CloudFront::CachePolicy	CookiesConfig	Cookies		array<string>
+AWS::CloudFront::CachePolicy	HeadersConfig	HeaderBehavior	required	string
+AWS::CloudFront::CachePolicy	HeadersConfig	Headers		array<string>
+AWS::CloudFront::CachePolicy	ParametersInCacheKeyAndForwardedToOrigin	CookiesConfig	required	CookiesConfig
+AWS::CloudFront::CachePolicy	ParametersInCacheKeyAndForwardedToOrigin	EnableAcceptEncodingBrotli		boolean
+AWS::CloudFront::CachePolicy	ParametersInCacheKeyAndForwardedToOrigin	EnableAcceptEncodingGzip	required	boolean
+AWS::CloudFront::CachePolicy	ParametersInCacheKeyAndForwardedToOrigin	HeadersConfig	required	HeadersConfig
+AWS::CloudFront::CachePolicy	ParametersInCacheKeyAndForwardedToOrigin	QueryStringsConfig	required	QueryStringsConfig
+AWS::CloudFront::CachePolicy	QueryStringsConfig	QueryStringBehavior	required	string
+AWS::CloudFront::CachePolicy	QueryStringsConfig	QueryStrings		array<string>
+AWS::CloudFront::Distribution	CacheBehavior	AllowedMethods		array<string>
+AWS::CloudFront::Distribution	CacheBehavior	CachePolicyId		string
+AWS::CloudFront::Distribution	CacheBehavior	CachedMethods		array<string>
+AWS::CloudFront::Distribution	CacheBehavior	Compress		boolean
+AWS::CloudFront::Distribution	CacheBehavior	DefaultTTL		number
+AWS::CloudFront::Distribution	CacheBehavior	FieldLevelEncryptionId		string
+AWS::CloudFront::Distribution	CacheBehavior	ForwardedValues		ForwardedValues
+AWS::CloudFront::Distribution	CacheBehavior	FunctionAssociations		array<FunctionAssociation>
+AWS::CloudFront::Distribution	CacheBehavior	GrpcConfig		GrpcConfig
+AWS::CloudFront::Distribution	CacheBehavior	LambdaFunctionAssociations		array<LambdaFunctionAssociation>
+AWS::CloudFront::Distribution	CacheBehavior	MaxTTL		number
+AWS::CloudFront::Distribution	CacheBehavior	MinTTL		number
+AWS::CloudFront::Distribution	CacheBehavior	OriginRequestPolicyId		string
+AWS::CloudFront::Distribution	CacheBehavior	PathPattern	required	string
+AWS::CloudFront::Distribution	CacheBehavior	RealtimeLogConfigArn		string
+AWS::CloudFront::Distribution	CacheBehavior	ResponseHeadersPolicyId		string
+AWS::CloudFront::Distribution	CacheBehavior	SmoothStreaming		boolean
+AWS::CloudFront::Distribution	CacheBehavior	TargetOriginId	required	string
+AWS::CloudFront::Distribution	CacheBehavior	TrustedKeyGroups		array<string>
+AWS::CloudFront::Distribution	CacheBehavior	TrustedSigners		array<string>
+AWS::CloudFront::Distribution	CacheBehavior	ViewerProtocolPolicy	required	string
+AWS::CloudFront::Distribution	CacheTagConfig	HeaderName	required	string
+AWS::CloudFront::Distribution	ConnectionFunctionAssociation	Id	required	string
+AWS::CloudFront::Distribution	Cookies	Forward	required	string
+AWS::CloudFront::Distribution	Cookies	WhitelistedNames		array<string>
+AWS::CloudFront::Distribution	CustomErrorResponse	ErrorCachingMinTTL		number
+AWS::CloudFront::Distribution	CustomErrorResponse	ErrorCode	required	integer
+AWS::CloudFront::Distribution	CustomErrorResponse	ResponseCode		integer
+AWS::CloudFront::Distribution	CustomErrorResponse	ResponsePagePath		string
+AWS::CloudFront::Distribution	CustomOriginConfig	HTTPPort		integer
+AWS::CloudFront::Distribution	CustomOriginConfig	HTTPSPort		integer
+AWS::CloudFront::Distribution	CustomOriginConfig	IpAddressType		enum(ipv4,ipv6,dualstack)
+AWS::CloudFront::Distribution	CustomOriginConfig	OriginKeepaliveTimeout		integer
+AWS::CloudFront::Distribution	CustomOriginConfig	OriginMtlsConfig		OriginMtlsConfig
+AWS::CloudFront::Distribution	CustomOriginConfig	OriginProtocolPolicy	required	string
+AWS::CloudFront::Distribution	CustomOriginConfig	OriginReadTimeout		integer
+AWS::CloudFront::Distribution	CustomOriginConfig	OriginSSLProtocols		array<string>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	AllowedMethods		array<string>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	CachePolicyId		string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	CachedMethods		array<string>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	Compress		boolean
+AWS::CloudFront::Distribution	DefaultCacheBehavior	DefaultTTL		number
+AWS::CloudFront::Distribution	DefaultCacheBehavior	FieldLevelEncryptionId		string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	ForwardedValues		ForwardedValues
+AWS::CloudFront::Distribution	DefaultCacheBehavior	FunctionAssociations		array<FunctionAssociation>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	GrpcConfig		GrpcConfig
+AWS::CloudFront::Distribution	DefaultCacheBehavior	LambdaFunctionAssociations		array<LambdaFunctionAssociation>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	MaxTTL		number
+AWS::CloudFront::Distribution	DefaultCacheBehavior	MinTTL		number
+AWS::CloudFront::Distribution	DefaultCacheBehavior	OriginRequestPolicyId		string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	RealtimeLogConfigArn		string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	ResponseHeadersPolicyId		string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	SmoothStreaming		boolean
+AWS::CloudFront::Distribution	DefaultCacheBehavior	TargetOriginId	required	string
+AWS::CloudFront::Distribution	DefaultCacheBehavior	TrustedKeyGroups		array<string>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	TrustedSigners		array<string>
+AWS::CloudFront::Distribution	DefaultCacheBehavior	ViewerProtocolPolicy	required	string
+AWS::CloudFront::Distribution	DistributionConfig	Aliases		array<string>
+AWS::CloudFront::Distribution	DistributionConfig	AnycastIpListId		string
+AWS::CloudFront::Distribution	DistributionConfig	CNAMEs		array<string>
+AWS::CloudFront::Distribution	DistributionConfig	CacheBehaviors		array<CacheBehavior>
+AWS::CloudFront::Distribution	DistributionConfig	CacheTagConfig		CacheTagConfig
+AWS::CloudFront::Distribution	DistributionConfig	Comment		string
+AWS::CloudFront::Distribution	DistributionConfig	ConnectionFunctionAssociation		ConnectionFunctionAssociation
+AWS::CloudFront::Distribution	DistributionConfig	ConnectionMode		ConnectionMode
+AWS::CloudFront::Distribution	DistributionConfig	ContinuousDeploymentPolicyId		string
+AWS::CloudFront::Distribution	DistributionConfig	CustomErrorResponses		array<CustomErrorResponse>
+AWS::CloudFront::Distribution	DistributionConfig	CustomOrigin		LegacyCustomOrigin
+AWS::CloudFront::Distribution	DistributionConfig	DefaultCacheBehavior	required	DefaultCacheBehavior
+AWS::CloudFront::Distribution	DistributionConfig	DefaultRootObject		string
+AWS::CloudFront::Distribution	DistributionConfig	Enabled	required	boolean
+AWS::CloudFront::Distribution	DistributionConfig	HttpVersion		string
+AWS::CloudFront::Distribution	DistributionConfig	IPV6Enabled		boolean
+AWS::CloudFront::Distribution	DistributionConfig	Logging		Logging
+AWS::CloudFront::Distribution	DistributionConfig	OriginGroups		OriginGroups
+AWS::CloudFront::Distribution	DistributionConfig	Origins		array<Origin>
+AWS::CloudFront::Distribution	DistributionConfig	PriceClass		string
+AWS::CloudFront::Distribution	DistributionConfig	Restrictions		Restrictions
+AWS::CloudFront::Distribution	DistributionConfig	S3Origin		LegacyS3Origin
+AWS::CloudFront::Distribution	DistributionConfig	Staging		boolean
+AWS::CloudFront::Distribution	DistributionConfig	TenantConfig		object
+AWS::CloudFront::Distribution	DistributionConfig	ViewerCertificate		ViewerCertificate
+AWS::CloudFront::Distribution	DistributionConfig	ViewerMtlsConfig		ViewerMtlsConfig
+AWS::CloudFront::Distribution	DistributionConfig	WebACLId		string
+AWS::CloudFront::Distribution	ForwardedValues	Cookies		Cookies
+AWS::CloudFront::Distribution	ForwardedValues	Headers		array<string>
+AWS::CloudFront::Distribution	ForwardedValues	QueryString	required	boolean
+AWS::CloudFront::Distribution	ForwardedValues	QueryStringCacheKeys		array<string>
+AWS::CloudFront::Distribution	FunctionAssociation	EventType		string
+AWS::CloudFront::Distribution	FunctionAssociation	FunctionARN		string
+AWS::CloudFront::Distribution	GeoRestriction	Locations		array<string>
+AWS::CloudFront::Distribution	GeoRestriction	RestrictionType	required	string
+AWS::CloudFront::Distribution	GrpcConfig	Enabled	required	boolean
+AWS::CloudFront::Distribution	LambdaFunctionAssociation	EventType		string
+AWS::CloudFront::Distribution	LambdaFunctionAssociation	IncludeBody		boolean
+AWS::CloudFront::Distribution	LambdaFunctionAssociation	LambdaFunctionARN		string
+AWS::CloudFront::Distribution	LegacyCustomOrigin	DNSName	required	string
+AWS::CloudFront::Distribution	LegacyCustomOrigin	HTTPPort		integer
+AWS::CloudFront::Distribution	LegacyCustomOrigin	HTTPSPort		integer
+AWS::CloudFront::Distribution	LegacyCustomOrigin	OriginProtocolPolicy	required	string
+AWS::CloudFront::Distribution	LegacyCustomOrigin	OriginSSLProtocols	required	array<string>
+AWS::CloudFront::Distribution	LegacyS3Origin	DNSName	required	string
+AWS::CloudFront::Distribution	LegacyS3Origin	OriginAccessIdentity		string
+AWS::CloudFront::Distribution	Logging	Bucket		string
+AWS::CloudFront::Distribution	Logging	IncludeCookies		boolean
+AWS::CloudFront::Distribution	Logging	Prefix		string
+AWS::CloudFront::Distribution	Origin	ConnectionAttempts		integer
+AWS::CloudFront::Distribution	Origin	ConnectionTimeout		integer
+AWS::CloudFront::Distribution	Origin	CustomOriginConfig		CustomOriginConfig
+AWS::CloudFront::Distribution	Origin	DomainName	required	string
+AWS::CloudFront::Distribution	Origin	Id	required	string
+AWS::CloudFront::Distribution	Origin	OriginAccessControlId		string
+AWS::CloudFront::Distribution	Origin	OriginCustomHeaders		array<OriginCustomHeader>
+AWS::CloudFront::Distribution	Origin	OriginPath		string
+AWS::CloudFront::Distribution	Origin	OriginShield		OriginShield
+AWS::CloudFront::Distribution	Origin	ResponseCompletionTimeout		integer
+AWS::CloudFront::Distribution	Origin	S3OriginConfig		S3OriginConfig
+AWS::CloudFront::Distribution	Origin	VpcOriginConfig		VpcOriginConfig
+AWS::CloudFront::Distribution	OriginCustomHeader	HeaderName	required	string
+AWS::CloudFront::Distribution	OriginCustomHeader	HeaderValue	required	string
+AWS::CloudFront::Distribution	OriginGroup	FailoverCriteria	required	OriginGroupFailoverCriteria
+AWS::CloudFront::Distribution	OriginGroup	Id	required	string
+AWS::CloudFront::Distribution	OriginGroup	Members	required	OriginGroupMembers
+AWS::CloudFront::Distribution	OriginGroup	SelectionCriteria		OriginGroupSelectionCriteria
+AWS::CloudFront::Distribution	OriginGroupFailoverCriteria	StatusCodes	required	StatusCodes
+AWS::CloudFront::Distribution	OriginGroupMember	OriginId	required	string
+AWS::CloudFront::Distribution	OriginGroupMembers	Items	required	array<OriginGroupMember>
+AWS::CloudFront::Distribution	OriginGroupMembers	Quantity	required	integer
+AWS::CloudFront::Distribution	OriginGroups	Items		array<OriginGroup>
+AWS::CloudFront::Distribution	OriginGroups	Quantity	required	integer
+AWS::CloudFront::Distribution	OriginMtlsConfig	ClientCertificateArn	required	string
+AWS::CloudFront::Distribution	OriginShield	Enabled		boolean
+AWS::CloudFront::Distribution	OriginShield	OriginShieldRegion		string
+AWS::CloudFront::Distribution	ParameterDefinition	Definition	required	object
+AWS::CloudFront::Distribution	ParameterDefinition	Name	required	string
+AWS::CloudFront::Distribution	Restrictions	GeoRestriction	required	GeoRestriction
+AWS::CloudFront::Distribution	S3OriginConfig	OriginAccessIdentity		string
+AWS::CloudFront::Distribution	S3OriginConfig	OriginReadTimeout		integer
+AWS::CloudFront::Distribution	StatusCodes	Items	required	array<integer>
+AWS::CloudFront::Distribution	StatusCodes	Quantity	required	integer
+AWS::CloudFront::Distribution	Tag	Key	required	string
+AWS::CloudFront::Distribution	Tag	Value	required	string
+AWS::CloudFront::Distribution	TrustStoreConfig	AdvertiseTrustStoreCaNames		boolean
+AWS::CloudFront::Distribution	TrustStoreConfig	IgnoreCertificateExpiry		boolean
+AWS::CloudFront::Distribution	TrustStoreConfig	TrustStoreId	required	string
+AWS::CloudFront::Distribution	ViewerCertificate	AcmCertificateArn		string
+AWS::CloudFront::Distribution	ViewerCertificate	CloudFrontDefaultCertificate		boolean
+AWS::CloudFront::Distribution	ViewerCertificate	IamCertificateId		string
+AWS::CloudFront::Distribution	ViewerCertificate	MinimumProtocolVersion		string
+AWS::CloudFront::Distribution	ViewerCertificate	SslSupportMethod		string
+AWS::CloudFront::Distribution	ViewerMtlsConfig	Mode		ViewerMtlsMode
+AWS::CloudFront::Distribution	ViewerMtlsConfig	TrustStoreConfig		TrustStoreConfig
+AWS::CloudFront::Distribution	VpcOriginConfig	OriginKeepaliveTimeout		integer
+AWS::CloudFront::Distribution	VpcOriginConfig	OriginReadTimeout		integer
+AWS::CloudFront::Distribution	VpcOriginConfig	OwnerAccountId		string
+AWS::CloudFront::Distribution	VpcOriginConfig	VpcOriginId	required	string
+AWS::CloudWatch::Alarm	AlarmPromQLCriteria	PendingPeriod		integer
+AWS::CloudWatch::Alarm	AlarmPromQLCriteria	Query		string
+AWS::CloudWatch::Alarm	AlarmPromQLCriteria	RecoveryPeriod		integer
+AWS::CloudWatch::Alarm	Dimension	Name	required	string
+AWS::CloudWatch::Alarm	Dimension	Value	required	string
+AWS::CloudWatch::Alarm	EvaluationCriteria	PromQLCriteria		AlarmPromQLCriteria
+AWS::CloudWatch::Alarm	EvaluationWindow	SlidingWindow		object
+AWS::CloudWatch::Alarm	EvaluationWindow	WallClockWindow		WallClockWindow
+AWS::CloudWatch::Alarm	Metric	Dimensions		array<Dimension>
+AWS::CloudWatch::Alarm	Metric	MetricName		string
+AWS::CloudWatch::Alarm	Metric	Namespace		string
+AWS::CloudWatch::Alarm	MetricDataQuery	AccountId		string
+AWS::CloudWatch::Alarm	MetricDataQuery	Expression		string
+AWS::CloudWatch::Alarm	MetricDataQuery	Id	required	string
+AWS::CloudWatch::Alarm	MetricDataQuery	Label		string
+AWS::CloudWatch::Alarm	MetricDataQuery	MetricStat		MetricStat
+AWS::CloudWatch::Alarm	MetricDataQuery	Period		integer
+AWS::CloudWatch::Alarm	MetricDataQuery	ReturnData		boolean
+AWS::CloudWatch::Alarm	MetricStat	Metric	required	Metric
+AWS::CloudWatch::Alarm	MetricStat	Period	required	integer
+AWS::CloudWatch::Alarm	MetricStat	Stat	required	string
+AWS::CloudWatch::Alarm	MetricStat	Unit		string
+AWS::CloudWatch::Alarm	Tag	Key	required	string
+AWS::CloudWatch::Alarm	Tag	Value	required	string
+AWS::CloudWatch::Alarm	WallClockWindow	Timezone		string
+AWS::CloudWatch::Alarm	WarmUpConfiguration	OnlyStartEvaluatingAfterWarmUpPeriodEnds		boolean
+AWS::CloudWatch::Alarm	WarmUpConfiguration	WarmUpPeriodDurationInMinutes		integer
+AWS::DynamoDB::Table	AttributeDefinition	AttributeName	required	string
+AWS::DynamoDB::Table	AttributeDefinition	AttributeType	required	string
+AWS::DynamoDB::Table	ContributorInsightsSpecification	Enabled	required	boolean
+AWS::DynamoDB::Table	ContributorInsightsSpecification	Mode		enum(ACCESSED_AND_THROTTLED_KEYS,THROTTLED_KEYS)
+AWS::DynamoDB::Table	Csv	Delimiter		string
+AWS::DynamoDB::Table	Csv	HeaderList		array<string>
+AWS::DynamoDB::Table	DeprecatedHashKeyElement	AttributeName	required	string
+AWS::DynamoDB::Table	DeprecatedHashKeyElement	AttributeType	required	string
+AWS::DynamoDB::Table	DeprecatedKeySchema	HashKeyElement	required	DeprecatedHashKeyElement
+AWS::DynamoDB::Table	GlobalSecondaryIndex	ContributorInsightsSpecification		ContributorInsightsSpecification
+AWS::DynamoDB::Table	GlobalSecondaryIndex	IndexName	required	string
+AWS::DynamoDB::Table	GlobalSecondaryIndex	KeySchema	required	array<KeySchema>
+AWS::DynamoDB::Table	GlobalSecondaryIndex	OnDemandThroughput		OnDemandThroughput
+AWS::DynamoDB::Table	GlobalSecondaryIndex	Projection	required	Projection
+AWS::DynamoDB::Table	GlobalSecondaryIndex	ProvisionedThroughput		ProvisionedThroughput
+AWS::DynamoDB::Table	GlobalSecondaryIndex	WarmThroughput		WarmThroughput
+AWS::DynamoDB::Table	ImportSourceSpecification	InputCompressionType		string
+AWS::DynamoDB::Table	ImportSourceSpecification	InputFormat	required	string
+AWS::DynamoDB::Table	ImportSourceSpecification	InputFormatOptions		InputFormatOptions
+AWS::DynamoDB::Table	ImportSourceSpecification	S3BucketSource	required	S3BucketSource
+AWS::DynamoDB::Table	InputFormatOptions	Csv		Csv
+AWS::DynamoDB::Table	KeySchema	AttributeName	required	string
+AWS::DynamoDB::Table	KeySchema	KeyType	required	string
+AWS::DynamoDB::Table	KinesisStreamSpecification	ApproximateCreationDateTimePrecision		enum(MICROSECOND,MILLISECOND)
+AWS::DynamoDB::Table	KinesisStreamSpecification	StreamArn	required	string
+AWS::DynamoDB::Table	LocalSecondaryIndex	IndexName	required	string
+AWS::DynamoDB::Table	LocalSecondaryIndex	KeySchema	required	array<KeySchema>
+AWS::DynamoDB::Table	LocalSecondaryIndex	Projection	required	Projection
+AWS::DynamoDB::Table	OnDemandThroughput	MaxReadRequestUnits		integer
+AWS::DynamoDB::Table	OnDemandThroughput	MaxWriteRequestUnits		integer
+AWS::DynamoDB::Table	PointInTimeRecoverySpecification	PointInTimeRecoveryEnabled		boolean
+AWS::DynamoDB::Table	PointInTimeRecoverySpecification	RecoveryPeriodInDays		integer
+AWS::DynamoDB::Table	Projection	NonKeyAttributes		array<string>
+AWS::DynamoDB::Table	Projection	ProjectionType		string
+AWS::DynamoDB::Table	ProvisionedThroughput	ReadCapacityUnits	required	integer
+AWS::DynamoDB::Table	ProvisionedThroughput	WriteCapacityUnits	required	integer
+AWS::DynamoDB::Table	ResourcePolicy	PolicyDocument	required	object
+AWS::DynamoDB::Table	S3BucketSource	S3Bucket	required	string
+AWS::DynamoDB::Table	S3BucketSource	S3BucketOwner		string
+AWS::DynamoDB::Table	S3BucketSource	S3KeyPrefix		string
+AWS::DynamoDB::Table	SSESpecification	KMSMasterKeyId		string
+AWS::DynamoDB::Table	SSESpecification	SSEEnabled	required	boolean
+AWS::DynamoDB::Table	SSESpecification	SSEType		string
+AWS::DynamoDB::Table	StreamSpecification	ResourcePolicy		ResourcePolicy
+AWS::DynamoDB::Table	StreamSpecification	StreamViewType	required	string
+AWS::DynamoDB::Table	Tag	Key	required	string
+AWS::DynamoDB::Table	Tag	Value	required	string
+AWS::DynamoDB::Table	TimeToLiveSpecification	AttributeName		string
+AWS::DynamoDB::Table	TimeToLiveSpecification	Enabled	required	boolean
+AWS::DynamoDB::Table	WarmThroughput	ReadUnitsPerSecond		integer
+AWS::DynamoDB::Table	WarmThroughput	WriteUnitsPerSecond		integer
+AWS::EC2::Instance	AssociationParameter	Key	required	string
+AWS::EC2::Instance	AssociationParameter	Value	required	array<string>
+AWS::EC2::Instance	BlockDeviceMapping	DeviceName	required	string
+AWS::EC2::Instance	BlockDeviceMapping	Ebs		Ebs
+AWS::EC2::Instance	BlockDeviceMapping	NoDevice		object
+AWS::EC2::Instance	BlockDeviceMapping	VirtualName		string
+AWS::EC2::Instance	Ebs	DeleteOnTermination		boolean
+AWS::EC2::Instance	Ebs	Encrypted		boolean
+AWS::EC2::Instance	Ebs	Iops		integer
+AWS::EC2::Instance	Ebs	KmsKeyId		string
+AWS::EC2::Instance	Ebs	SnapshotId		string
+AWS::EC2::Instance	Ebs	VolumeSize		integer
+AWS::EC2::Instance	Ebs	VolumeType		string
+AWS::EC2::Instance	ElasticGpuSpecification	Type	required	string
+AWS::EC2::Instance	ElasticInferenceAccelerator	Count		integer
+AWS::EC2::Instance	ElasticInferenceAccelerator	Type	required	string
+AWS::EC2::Instance	EnaSrdSpecification	EnaSrdEnabled		boolean
+AWS::EC2::Instance	EnaSrdSpecification	EnaSrdUdpSpecification		EnaSrdUdpSpecification
+AWS::EC2::Instance	EnaSrdUdpSpecification	EnaSrdUdpEnabled		boolean
+AWS::EC2::Instance	InstanceIpv6Address	Ipv6Address	required	string
+AWS::EC2::Instance	LaunchTemplateSpecification	LaunchTemplateId		string
+AWS::EC2::Instance	LaunchTemplateSpecification	LaunchTemplateName		string
+AWS::EC2::Instance	LaunchTemplateSpecification	Version		string
+AWS::EC2::Instance	LicenseSpecification	LicenseConfigurationArn	required	string
+AWS::EC2::Instance	MetadataOptions	HttpEndpoint		enum(disabled,enabled)
+AWS::EC2::Instance	MetadataOptions	HttpProtocolIpv6		enum(disabled,enabled)
+AWS::EC2::Instance	MetadataOptions	HttpPutResponseHopLimit		integer
+AWS::EC2::Instance	MetadataOptions	HttpTokens		enum(optional,required)
+AWS::EC2::Instance	MetadataOptions	InstanceMetadataTags		enum(disabled,enabled)
+AWS::EC2::Instance	NetworkInterface	AssociateCarrierIpAddress		boolean
+AWS::EC2::Instance	NetworkInterface	AssociatePublicIpAddress		boolean
+AWS::EC2::Instance	NetworkInterface	DeleteOnTermination		boolean
+AWS::EC2::Instance	NetworkInterface	Description		string
+AWS::EC2::Instance	NetworkInterface	DeviceIndex	required	string
+AWS::EC2::Instance	NetworkInterface	EnaSrdSpecification		EnaSrdSpecification
+AWS::EC2::Instance	NetworkInterface	GroupSet		array<string>
+AWS::EC2::Instance	NetworkInterface	Ipv6AddressCount		integer
+AWS::EC2::Instance	NetworkInterface	Ipv6Addresses		array<InstanceIpv6Address>
+AWS::EC2::Instance	NetworkInterface	NetworkInterfaceId		string
+AWS::EC2::Instance	NetworkInterface	PrivateIpAddress		string
+AWS::EC2::Instance	NetworkInterface	PrivateIpAddresses		array<PrivateIpAddressSpecification>
+AWS::EC2::Instance	NetworkInterface	SecondaryPrivateIpAddressCount		integer
+AWS::EC2::Instance	NetworkInterface	SubnetId		string
+AWS::EC2::Instance	PrivateDnsNameOptions	EnableResourceNameDnsAAAARecord		boolean
+AWS::EC2::Instance	PrivateDnsNameOptions	EnableResourceNameDnsARecord		boolean
+AWS::EC2::Instance	PrivateDnsNameOptions	HostnameType		enum(ip-name,resource-name)
+AWS::EC2::Instance	PrivateIpAddressSpecification	Primary	required	boolean
+AWS::EC2::Instance	PrivateIpAddressSpecification	PrivateIpAddress	required	string
+AWS::EC2::Instance	SsmAssociation	AssociationParameters		array<AssociationParameter>
+AWS::EC2::Instance	SsmAssociation	DocumentName	required	string
+AWS::EC2::Instance	State	Code		string
+AWS::EC2::Instance	State	Name		string
+AWS::EC2::Instance	Tag	Key	required	string
+AWS::EC2::Instance	Tag	Value	required	string
+AWS::EC2::Instance	Volume	Device	required	string
+AWS::EC2::Instance	Volume	VolumeId	required	string
+AWS::EC2::InternetGateway	Tag	Key	required	string
+AWS::EC2::InternetGateway	Tag	Value	required	string
+AWS::EC2::LaunchTemplate	AcceleratorCount	Max		integer
+AWS::EC2::LaunchTemplate	AcceleratorCount	Min		integer
+AWS::EC2::LaunchTemplate	AcceleratorTotalMemoryMiB	Max		integer
+AWS::EC2::LaunchTemplate	AcceleratorTotalMemoryMiB	Min		integer
+AWS::EC2::LaunchTemplate	BaselineEbsBandwidthMbps	Max		integer
+AWS::EC2::LaunchTemplate	BaselineEbsBandwidthMbps	Min		integer
+AWS::EC2::LaunchTemplate	BaselinePerformanceFactors	Cpu		Cpu
+AWS::EC2::LaunchTemplate	BlockDeviceMapping	DeviceName		string
+AWS::EC2::LaunchTemplate	BlockDeviceMapping	Ebs		Ebs
+AWS::EC2::LaunchTemplate	BlockDeviceMapping	NoDevice		string
+AWS::EC2::LaunchTemplate	BlockDeviceMapping	VirtualName		string
+AWS::EC2::LaunchTemplate	CapacityReservationSpecification	CapacityReservationPreference		string
+AWS::EC2::LaunchTemplate	CapacityReservationSpecification	CapacityReservationTarget		CapacityReservationTarget
+AWS::EC2::LaunchTemplate	CapacityReservationTarget	CapacityReservationId		string
+AWS::EC2::LaunchTemplate	CapacityReservationTarget	CapacityReservationResourceGroupArn		string
+AWS::EC2::LaunchTemplate	ConnectionTrackingSpecification	TcpEstablishedTimeout		integer
+AWS::EC2::LaunchTemplate	ConnectionTrackingSpecification	UdpStreamTimeout		integer
+AWS::EC2::LaunchTemplate	ConnectionTrackingSpecification	UdpTimeout		integer
+AWS::EC2::LaunchTemplate	Cpu	References		References
+AWS::EC2::LaunchTemplate	CpuOptions	AmdSevSnp		enum(enabled,disabled)
+AWS::EC2::LaunchTemplate	CpuOptions	CoreCount		integer
+AWS::EC2::LaunchTemplate	CpuOptions	NestedVirtualization		enum(enabled,disabled)
+AWS::EC2::LaunchTemplate	CpuOptions	ThreadsPerCore		integer
+AWS::EC2::LaunchTemplate	CreditSpecification	CpuCredits		string
+AWS::EC2::LaunchTemplate	Ebs	DeleteOnTermination		boolean
+AWS::EC2::LaunchTemplate	Ebs	EbsCardIndex		integer
+AWS::EC2::LaunchTemplate	Ebs	Encrypted		boolean
+AWS::EC2::LaunchTemplate	Ebs	Iops		integer
+AWS::EC2::LaunchTemplate	Ebs	KmsKeyId		string
+AWS::EC2::LaunchTemplate	Ebs	SnapshotId		string
+AWS::EC2::LaunchTemplate	Ebs	Throughput		integer
+AWS::EC2::LaunchTemplate	Ebs	VolumeInitializationRate		integer
+AWS::EC2::LaunchTemplate	Ebs	VolumeSize		integer
+AWS::EC2::LaunchTemplate	Ebs	VolumeType		string
+AWS::EC2::LaunchTemplate	EnaSrdSpecification	EnaSrdEnabled		boolean
+AWS::EC2::LaunchTemplate	EnaSrdSpecification	EnaSrdUdpSpecification		EnaSrdUdpSpecification
+AWS::EC2::LaunchTemplate	EnaSrdUdpSpecification	EnaSrdUdpEnabled		boolean
+AWS::EC2::LaunchTemplate	EnclaveOptions	Enabled		boolean
+AWS::EC2::LaunchTemplate	HibernationOptions	Configured		boolean
+AWS::EC2::LaunchTemplate	IamInstanceProfile	Arn		string
+AWS::EC2::LaunchTemplate	IamInstanceProfile	Name		string
+AWS::EC2::LaunchTemplate	InstanceMarketOptions	MarketType		string
+AWS::EC2::LaunchTemplate	InstanceMarketOptions	SpotOptions		SpotOptions
+AWS::EC2::LaunchTemplate	InstanceRequirements	AcceleratorCount		AcceleratorCount
+AWS::EC2::LaunchTemplate	InstanceRequirements	AcceleratorManufacturers		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	AcceleratorNames		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	AcceleratorTotalMemoryMiB		AcceleratorTotalMemoryMiB
+AWS::EC2::LaunchTemplate	InstanceRequirements	AcceleratorTypes		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	AllowedInstanceTypes		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	BareMetal		string
+AWS::EC2::LaunchTemplate	InstanceRequirements	BaselineEbsBandwidthMbps		BaselineEbsBandwidthMbps
+AWS::EC2::LaunchTemplate	InstanceRequirements	BaselinePerformanceFactors		BaselinePerformanceFactors
+AWS::EC2::LaunchTemplate	InstanceRequirements	BurstablePerformance		string
+AWS::EC2::LaunchTemplate	InstanceRequirements	CpuManufacturers		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	ExcludedInstanceTypes		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	InstanceGenerations		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	LocalStorage		string
+AWS::EC2::LaunchTemplate	InstanceRequirements	LocalStorageTypes		array<string>
+AWS::EC2::LaunchTemplate	InstanceRequirements	MaxSpotPriceAsPercentageOfOptimalOnDemandPrice		integer
+AWS::EC2::LaunchTemplate	InstanceRequirements	MemoryGiBPerVCpu		MemoryGiBPerVCpu
+AWS::EC2::LaunchTemplate	InstanceRequirements	MemoryMiB		MemoryMiB
+AWS::EC2::LaunchTemplate	InstanceRequirements	NetworkBandwidthGbps		NetworkBandwidthGbps
+AWS::EC2::LaunchTemplate	InstanceRequirements	NetworkInterfaceCount		NetworkInterfaceCount
+AWS::EC2::LaunchTemplate	InstanceRequirements	OnDemandMaxPricePercentageOverLowestPrice		integer
+AWS::EC2::LaunchTemplate	InstanceRequirements	RequireHibernateSupport		boolean
+AWS::EC2::LaunchTemplate	InstanceRequirements	SpotMaxPricePercentageOverLowestPrice		integer
+AWS::EC2::LaunchTemplate	InstanceRequirements	TotalLocalStorageGB		TotalLocalStorageGB
+AWS::EC2::LaunchTemplate	InstanceRequirements	VCpuCount		VCpuCount
+AWS::EC2::LaunchTemplate	Ipv4PrefixSpecification	Ipv4Prefix		string
+AWS::EC2::LaunchTemplate	Ipv6Add	Ipv6Address		string
+AWS::EC2::LaunchTemplate	Ipv6PrefixSpecification	Ipv6Prefix		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	BlockDeviceMappings		array<BlockDeviceMapping>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	CapacityReservationSpecification		CapacityReservationSpecification
+AWS::EC2::LaunchTemplate	LaunchTemplateData	CpuOptions		CpuOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	CreditSpecification		CreditSpecification
+AWS::EC2::LaunchTemplate	LaunchTemplateData	DisableApiStop		boolean
+AWS::EC2::LaunchTemplate	LaunchTemplateData	DisableApiTermination		boolean
+AWS::EC2::LaunchTemplate	LaunchTemplateData	EbsOptimized		boolean
+AWS::EC2::LaunchTemplate	LaunchTemplateData	EnclaveOptions		EnclaveOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	HibernationOptions		HibernationOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	IamInstanceProfile		IamInstanceProfile
+AWS::EC2::LaunchTemplate	LaunchTemplateData	ImageId		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	InstanceInitiatedShutdownBehavior		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	InstanceMarketOptions		InstanceMarketOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	InstanceRequirements		InstanceRequirements
+AWS::EC2::LaunchTemplate	LaunchTemplateData	InstanceType		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	KernelId		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	KeyName		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	LicenseSpecifications		array<LicenseSpecification>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	MaintenanceOptions		MaintenanceOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	MetadataOptions		MetadataOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	Monitoring		Monitoring
+AWS::EC2::LaunchTemplate	LaunchTemplateData	NetworkInterfaces		array<NetworkInterface>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	NetworkPerformanceOptions		NetworkPerformanceOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	Placement		Placement
+AWS::EC2::LaunchTemplate	LaunchTemplateData	PrivateDnsNameOptions		PrivateDnsNameOptions
+AWS::EC2::LaunchTemplate	LaunchTemplateData	RamDiskId		string
+AWS::EC2::LaunchTemplate	LaunchTemplateData	SecurityGroupIds		array<string>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	SecurityGroups		array<string>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	TagSpecifications		array<TagSpecification>
+AWS::EC2::LaunchTemplate	LaunchTemplateData	UserData		string
+AWS::EC2::LaunchTemplate	LaunchTemplateTagSpecification	ResourceType		string
+AWS::EC2::LaunchTemplate	LaunchTemplateTagSpecification	Tags		array<Tag>
+AWS::EC2::LaunchTemplate	LicenseSpecification	LicenseConfigurationArn		string
+AWS::EC2::LaunchTemplate	MaintenanceOptions	AutoRecovery		string
+AWS::EC2::LaunchTemplate	MemoryGiBPerVCpu	Max		number
+AWS::EC2::LaunchTemplate	MemoryGiBPerVCpu	Min		number
+AWS::EC2::LaunchTemplate	MemoryMiB	Max		integer
+AWS::EC2::LaunchTemplate	MemoryMiB	Min		integer
+AWS::EC2::LaunchTemplate	MetadataOptions	HttpEndpoint		string
+AWS::EC2::LaunchTemplate	MetadataOptions	HttpProtocolIpv6		string
+AWS::EC2::LaunchTemplate	MetadataOptions	HttpPutResponseHopLimit		integer
+AWS::EC2::LaunchTemplate	MetadataOptions	HttpTokens		string
+AWS::EC2::LaunchTemplate	MetadataOptions	InstanceMetadataTags		string
+AWS::EC2::LaunchTemplate	Monitoring	Enabled		boolean
+AWS::EC2::LaunchTemplate	NetworkBandwidthGbps	Max		number
+AWS::EC2::LaunchTemplate	NetworkBandwidthGbps	Min		number
+AWS::EC2::LaunchTemplate	NetworkInterface	AssociateCarrierIpAddress		boolean
+AWS::EC2::LaunchTemplate	NetworkInterface	AssociatePublicIpAddress		boolean
+AWS::EC2::LaunchTemplate	NetworkInterface	ConnectionTrackingSpecification		ConnectionTrackingSpecification
+AWS::EC2::LaunchTemplate	NetworkInterface	DeleteOnTermination		boolean
+AWS::EC2::LaunchTemplate	NetworkInterface	Description		string
+AWS::EC2::LaunchTemplate	NetworkInterface	DeviceIndex		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	EnaQueueCount		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	EnaSrdSpecification		EnaSrdSpecification
+AWS::EC2::LaunchTemplate	NetworkInterface	Groups		array<string>
+AWS::EC2::LaunchTemplate	NetworkInterface	InterfaceType		string
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv4PrefixCount		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv4Prefixes		array<Ipv4PrefixSpecification>
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv6AddressCount		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv6Addresses		array<Ipv6Add>
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv6PrefixCount		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	Ipv6Prefixes		array<Ipv6PrefixSpecification>
+AWS::EC2::LaunchTemplate	NetworkInterface	NetworkCardIndex		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	NetworkInterfaceId		string
+AWS::EC2::LaunchTemplate	NetworkInterface	PrimaryIpv6		boolean
+AWS::EC2::LaunchTemplate	NetworkInterface	PrivateIpAddress		string
+AWS::EC2::LaunchTemplate	NetworkInterface	PrivateIpAddresses		array<PrivateIpAdd>
+AWS::EC2::LaunchTemplate	NetworkInterface	SecondaryPrivateIpAddressCount		integer
+AWS::EC2::LaunchTemplate	NetworkInterface	SubnetId		string
+AWS::EC2::LaunchTemplate	NetworkInterfaceCount	Max		integer
+AWS::EC2::LaunchTemplate	NetworkInterfaceCount	Min		integer
+AWS::EC2::LaunchTemplate	NetworkPerformanceOptions	BandwidthWeighting		string
+AWS::EC2::LaunchTemplate	Placement	Affinity		string
+AWS::EC2::LaunchTemplate	Placement	AvailabilityZone		string
+AWS::EC2::LaunchTemplate	Placement	GroupId		string
+AWS::EC2::LaunchTemplate	Placement	GroupName		string
+AWS::EC2::LaunchTemplate	Placement	HostId		string
+AWS::EC2::LaunchTemplate	Placement	HostResourceGroupArn		string
+AWS::EC2::LaunchTemplate	Placement	PartitionNumber		integer
+AWS::EC2::LaunchTemplate	Placement	SpreadDomain		string
+AWS::EC2::LaunchTemplate	Placement	Tenancy		string
+AWS::EC2::LaunchTemplate	PrivateDnsNameOptions	EnableResourceNameDnsAAAARecord		boolean
+AWS::EC2::LaunchTemplate	PrivateDnsNameOptions	EnableResourceNameDnsARecord		boolean
+AWS::EC2::LaunchTemplate	PrivateDnsNameOptions	HostnameType		string
+AWS::EC2::LaunchTemplate	PrivateIpAdd	Primary		boolean
+AWS::EC2::LaunchTemplate	PrivateIpAdd	PrivateIpAddress		string
+AWS::EC2::LaunchTemplate	Reference	InstanceFamily		string
+AWS::EC2::LaunchTemplate	SpotOptions	BlockDurationMinutes		integer
+AWS::EC2::LaunchTemplate	SpotOptions	InstanceInterruptionBehavior		string
+AWS::EC2::LaunchTemplate	SpotOptions	MaxPrice		string
+AWS::EC2::LaunchTemplate	SpotOptions	SpotInstanceType		string
+AWS::EC2::LaunchTemplate	SpotOptions	ValidUntil		string
+AWS::EC2::LaunchTemplate	Tag	Key	required	string
+AWS::EC2::LaunchTemplate	Tag	Value	required	string
+AWS::EC2::LaunchTemplate	TagSpecification	ResourceType		string
+AWS::EC2::LaunchTemplate	TagSpecification	Tags		array<Tag>
+AWS::EC2::LaunchTemplate	TotalLocalStorageGB	Max		number
+AWS::EC2::LaunchTemplate	TotalLocalStorageGB	Min		number
+AWS::EC2::LaunchTemplate	VCpuCount	Max		integer
+AWS::EC2::LaunchTemplate	VCpuCount	Min		integer
+AWS::EC2::NatGateway	AvailabilityZoneAddress	AllocationIds	required	array<string>
+AWS::EC2::NatGateway	AvailabilityZoneAddress	AvailabilityZone		string
+AWS::EC2::NatGateway	AvailabilityZoneAddress	AvailabilityZoneId		string
+AWS::EC2::NatGateway	Tag	Key	required	string
+AWS::EC2::NatGateway	Tag	Value	required	string
+AWS::EC2::RouteTable	Tag	Key	required	string
+AWS::EC2::RouteTable	Tag	Value	required	string
+AWS::EC2::SecurityGroup	Egress	CidrIp		string
+AWS::EC2::SecurityGroup	Egress	CidrIpv6		string
+AWS::EC2::SecurityGroup	Egress	Description		string
+AWS::EC2::SecurityGroup	Egress	DestinationPrefixListId		string
+AWS::EC2::SecurityGroup	Egress	DestinationSecurityGroupId		string
+AWS::EC2::SecurityGroup	Egress	FromPort		integer
+AWS::EC2::SecurityGroup	Egress	IpProtocol	required	string
+AWS::EC2::SecurityGroup	Egress	ToPort		integer
+AWS::EC2::SecurityGroup	Ingress	CidrIp		string
+AWS::EC2::SecurityGroup	Ingress	CidrIpv6		string
+AWS::EC2::SecurityGroup	Ingress	Description		string
+AWS::EC2::SecurityGroup	Ingress	FromPort		integer
+AWS::EC2::SecurityGroup	Ingress	IpProtocol	required	string
+AWS::EC2::SecurityGroup	Ingress	SourcePrefixListId		string
+AWS::EC2::SecurityGroup	Ingress	SourceSecurityGroupId		string
+AWS::EC2::SecurityGroup	Ingress	SourceSecurityGroupName		string
+AWS::EC2::SecurityGroup	Ingress	SourceSecurityGroupOwnerId		string
+AWS::EC2::SecurityGroup	Ingress	ToPort		integer
+AWS::EC2::SecurityGroup	Tag	Key	required	string
+AWS::EC2::SecurityGroup	Tag	Value	required	string
+AWS::EC2::Subnet	Tag	Key	required	string
+AWS::EC2::Subnet	Tag	Value	required	string
+AWS::EC2::VPC	Tag	Key	required	string
+AWS::EC2::VPC	Tag	Value	required	string
+AWS::EC2::VPC	VpcEncryptionControl	EgressOnlyInternetGatewayExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	ElasticFileSystemExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	InternetGatewayExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	LambdaExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	Mode		enum(monitor,enforce)
+AWS::EC2::VPC	VpcEncryptionControl	NatGatewayExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	ResourceExclusions		VpcEncryptionControlExclusions
+AWS::EC2::VPC	VpcEncryptionControl	State		string
+AWS::EC2::VPC	VpcEncryptionControl	StateMessage		string
+AWS::EC2::VPC	VpcEncryptionControl	VirtualPrivateGatewayExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	VpcEncryptionControlId		string
+AWS::EC2::VPC	VpcEncryptionControl	VpcId		string
+AWS::EC2::VPC	VpcEncryptionControl	VpcLatticeExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControl	VpcPeeringExclusion		enum(enable,disable)
+AWS::EC2::VPC	VpcEncryptionControlExclusion	State		string
+AWS::EC2::VPC	VpcEncryptionControlExclusion	StateMessage		string
+AWS::EC2::VPC	VpcEncryptionControlExclusions	EgressOnlyInternetGateway		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	ElasticFileSystem		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	InternetGateway		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	Lambda		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	NatGateway		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	VirtualPrivateGateway		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	VpcLattice		VpcEncryptionControlExclusion
+AWS::EC2::VPC	VpcEncryptionControlExclusions	VpcPeering		VpcEncryptionControlExclusion
+AWS::ECS::Cluster	CapacityProviderStrategyItem	Base		integer
+AWS::ECS::Cluster	CapacityProviderStrategyItem	CapacityProvider		string
+AWS::ECS::Cluster	CapacityProviderStrategyItem	Weight		integer
+AWS::ECS::Cluster	ClusterConfiguration	ExecuteCommandConfiguration		ExecuteCommandConfiguration
+AWS::ECS::Cluster	ClusterConfiguration	ManagedStorageConfiguration		ManagedStorageConfiguration
+AWS::ECS::Cluster	ClusterSettings	Name		string
+AWS::ECS::Cluster	ClusterSettings	Value		string
+AWS::ECS::Cluster	ExecuteCommandConfiguration	KmsKeyId		string
+AWS::ECS::Cluster	ExecuteCommandConfiguration	LogConfiguration		ExecuteCommandLogConfiguration
+AWS::ECS::Cluster	ExecuteCommandConfiguration	Logging		string
+AWS::ECS::Cluster	ExecuteCommandLogConfiguration	CloudWatchEncryptionEnabled		boolean
+AWS::ECS::Cluster	ExecuteCommandLogConfiguration	CloudWatchLogGroupName		string
+AWS::ECS::Cluster	ExecuteCommandLogConfiguration	S3BucketName		string
+AWS::ECS::Cluster	ExecuteCommandLogConfiguration	S3EncryptionEnabled		boolean
+AWS::ECS::Cluster	ExecuteCommandLogConfiguration	S3KeyPrefix		string
+AWS::ECS::Cluster	ManagedStorageConfiguration	FargateEphemeralStorageKmsKeyId		string
+AWS::ECS::Cluster	ManagedStorageConfiguration	KmsKeyId		string
+AWS::ECS::Cluster	ServiceConnectDefaults	Namespace		string
+AWS::ECS::Cluster	Tag	Key		string
+AWS::ECS::Cluster	Tag	Value		string
+AWS::ECS::Service	AdvancedConfiguration	AlternateTargetGroupArn	required	string
+AWS::ECS::Service	AdvancedConfiguration	ProductionListenerRule		string
+AWS::ECS::Service	AdvancedConfiguration	RoleArn		string
+AWS::ECS::Service	AdvancedConfiguration	TestListenerRule		string
+AWS::ECS::Service	AwsVpcConfiguration	AssignPublicIp		enum(DISABLED,ENABLED)
+AWS::ECS::Service	AwsVpcConfiguration	SecurityGroups		array<string>
+AWS::ECS::Service	AwsVpcConfiguration	Subnets		array<string>
+AWS::ECS::Service	CanaryConfiguration	CanaryBakeTimeInMinutes		integer
+AWS::ECS::Service	CanaryConfiguration	CanaryPercent		number
+AWS::ECS::Service	CapacityProviderStrategyItem	Base		integer
+AWS::ECS::Service	CapacityProviderStrategyItem	CapacityProvider		string
+AWS::ECS::Service	CapacityProviderStrategyItem	Weight		integer
+AWS::ECS::Service	DeploymentAlarms	AlarmNames	required	array<string>
+AWS::ECS::Service	DeploymentAlarms	Enable	required	boolean
+AWS::ECS::Service	DeploymentAlarms	Rollback	required	boolean
+AWS::ECS::Service	DeploymentCircuitBreaker	Enable	required	boolean
+AWS::ECS::Service	DeploymentCircuitBreaker	ResetOnHealthyTask		boolean
+AWS::ECS::Service	DeploymentCircuitBreaker	Rollback	required	boolean
+AWS::ECS::Service	DeploymentCircuitBreaker	ThresholdConfiguration		ThresholdConfiguration
+AWS::ECS::Service	DeploymentConfiguration	Alarms		DeploymentAlarms
+AWS::ECS::Service	DeploymentConfiguration	BakeTimeInMinutes		integer
+AWS::ECS::Service	DeploymentConfiguration	CanaryConfiguration		CanaryConfiguration
+AWS::ECS::Service	DeploymentConfiguration	DeploymentCircuitBreaker		DeploymentCircuitBreaker
+AWS::ECS::Service	DeploymentConfiguration	LifecycleHooks		array<DeploymentLifecycleHook>
+AWS::ECS::Service	DeploymentConfiguration	LinearConfiguration		LinearConfiguration
+AWS::ECS::Service	DeploymentConfiguration	MaximumPercent		integer
+AWS::ECS::Service	DeploymentConfiguration	MinimumHealthyPercent		integer
+AWS::ECS::Service	DeploymentConfiguration	Strategy		enum(ROLLING,BLUE_GREEN,LINEAR,CANARY)
+AWS::ECS::Service	DeploymentController	Type		enum(CODE_DEPLOY,ECS,EXTERNAL)
+AWS::ECS::Service	DeploymentLifecycleHook	HookDetails		object|string
+AWS::ECS::Service	DeploymentLifecycleHook	HookTargetArn		string
+AWS::ECS::Service	DeploymentLifecycleHook	LifecycleStages	required	array<string>
+AWS::ECS::Service	DeploymentLifecycleHook	RoleArn		string
+AWS::ECS::Service	DeploymentLifecycleHook	TargetType		enum(AWS_LAMBDA,PAUSE)
+AWS::ECS::Service	DeploymentLifecycleHook	TimeoutConfiguration		HookTimeoutConfig
+AWS::ECS::Service	EBSTagSpecification	PropagateTags		enum(SERVICE,TASK_DEFINITION)
+AWS::ECS::Service	EBSTagSpecification	ResourceType	required	string
+AWS::ECS::Service	EBSTagSpecification	Tags		array<Tag>
+AWS::ECS::Service	ForceNewDeployment	EnableForceNewDeployment	required	boolean
+AWS::ECS::Service	ForceNewDeployment	ForceNewDeploymentNonce		string
+AWS::ECS::Service	HookTimeoutConfig	Action		enum(ROLLBACK,CONTINUE)
+AWS::ECS::Service	HookTimeoutConfig	TimeoutInMinutes		integer
+AWS::ECS::Service	LinearConfiguration	StepBakeTimeInMinutes		integer
+AWS::ECS::Service	LinearConfiguration	StepPercent		number
+AWS::ECS::Service	LoadBalancer	AdvancedConfiguration		AdvancedConfiguration
+AWS::ECS::Service	LoadBalancer	ContainerName		string
+AWS::ECS::Service	LoadBalancer	ContainerPort		integer
+AWS::ECS::Service	LoadBalancer	LoadBalancerName		string
+AWS::ECS::Service	LoadBalancer	TargetGroupArn		string
+AWS::ECS::Service	LogConfiguration	LogDriver		string
+AWS::ECS::Service	LogConfiguration	Options		object
+AWS::ECS::Service	LogConfiguration	SecretOptions		array<Secret>
+AWS::ECS::Service	MetricConfiguration	MetricNames	required	array<string>
+AWS::ECS::Service	MetricConfiguration	ResolutionSeconds	required	enum(20,60)
+AWS::ECS::Service	MonitoringConfiguration	MetricConfigurations	required	array<MetricConfiguration>
+AWS::ECS::Service	NetworkConfiguration	AwsvpcConfiguration		AwsVpcConfiguration
+AWS::ECS::Service	PlacementConstraint	Expression		string
+AWS::ECS::Service	PlacementConstraint	Type	required	enum(distinctInstance,memberOf)
+AWS::ECS::Service	PlacementStrategy	Field		string
+AWS::ECS::Service	PlacementStrategy	Type	required	enum(binpack,random,spread)
+AWS::ECS::Service	Secret	Name	required	string
+AWS::ECS::Service	Secret	ValueFrom	required	string
+AWS::ECS::Service	ServiceConnectAccessLogConfiguration	Format	required	enum(TEXT,JSON)
+AWS::ECS::Service	ServiceConnectAccessLogConfiguration	IncludeQueryParameters		enum(DISABLED,ENABLED)
+AWS::ECS::Service	ServiceConnectClientAlias	DnsName		string
+AWS::ECS::Service	ServiceConnectClientAlias	Port	required	integer
+AWS::ECS::Service	ServiceConnectClientAlias	TestTrafficRules		ServiceConnectTestTrafficRules
+AWS::ECS::Service	ServiceConnectConfiguration	AccessLogConfiguration		ServiceConnectAccessLogConfiguration
+AWS::ECS::Service	ServiceConnectConfiguration	Enabled	required	boolean
+AWS::ECS::Service	ServiceConnectConfiguration	LogConfiguration		LogConfiguration
+AWS::ECS::Service	ServiceConnectConfiguration	Namespace		string
+AWS::ECS::Service	ServiceConnectConfiguration	Services		array<ServiceConnectService>
+AWS::ECS::Service	ServiceConnectService	ClientAliases		array<ServiceConnectClientAlias>
+AWS::ECS::Service	ServiceConnectService	DiscoveryName		string
+AWS::ECS::Service	ServiceConnectService	IngressPortOverride		integer
+AWS::ECS::Service	ServiceConnectService	PortName	required	string
+AWS::ECS::Service	ServiceConnectService	Timeout		TimeoutConfiguration
+AWS::ECS::Service	ServiceConnectService	Tls		ServiceConnectTlsConfiguration
+AWS::ECS::Service	ServiceConnectTestTrafficRules	Header	required	ServiceConnectTestTrafficRulesHeader
+AWS::ECS::Service	ServiceConnectTestTrafficRulesHeader	Name	required	string
+AWS::ECS::Service	ServiceConnectTestTrafficRulesHeader	Value		ServiceConnectTestTrafficRulesHeaderValue
+AWS::ECS::Service	ServiceConnectTestTrafficRulesHeaderValue	Exact	required	string
+AWS::ECS::Service	ServiceConnectTlsCertificateAuthority	AwsPcaAuthorityArn		string
+AWS::ECS::Service	ServiceConnectTlsConfiguration	IssuerCertificateAuthority	required	ServiceConnectTlsCertificateAuthority
+AWS::ECS::Service	ServiceConnectTlsConfiguration	KmsKey		string
+AWS::ECS::Service	ServiceConnectTlsConfiguration	RoleArn		string
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	Encrypted		boolean
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	FilesystemType		string
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	Iops		integer
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	KmsKeyId		string
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	RoleArn	required	string
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	SizeInGiB		integer
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	SnapshotId		string
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	TagSpecifications		array<EBSTagSpecification>
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	Throughput		integer
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	VolumeInitializationRate		integer
+AWS::ECS::Service	ServiceManagedEBSVolumeConfiguration	VolumeType		string
+AWS::ECS::Service	ServiceRegistry	ContainerName		string
+AWS::ECS::Service	ServiceRegistry	ContainerPort		integer
+AWS::ECS::Service	ServiceRegistry	Port		integer
+AWS::ECS::Service	ServiceRegistry	RegistryArn		string
+AWS::ECS::Service	ServiceVolumeConfiguration	ManagedEBSVolume		ServiceManagedEBSVolumeConfiguration
+AWS::ECS::Service	ServiceVolumeConfiguration	Name	required	string
+AWS::ECS::Service	Tag	Key		string
+AWS::ECS::Service	Tag	Value		string
+AWS::ECS::Service	ThresholdConfiguration	Type	required	enum(COUNT,BOUNDED_PERCENT,UNBOUNDED_PERCENT)
+AWS::ECS::Service	ThresholdConfiguration	Value	required	integer
+AWS::ECS::Service	TimeoutConfiguration	IdleTimeoutSeconds		integer
+AWS::ECS::Service	TimeoutConfiguration	PerRequestTimeoutSeconds		integer
+AWS::ECS::Service	VpcLatticeConfiguration	PortName	required	string
+AWS::ECS::Service	VpcLatticeConfiguration	RoleArn	required	string
+AWS::ECS::Service	VpcLatticeConfiguration	TargetGroupArn	required	string
+AWS::ECS::TaskDefinition	AuthorizationConfig	AccessPointId		string
+AWS::ECS::TaskDefinition	AuthorizationConfig	IAM		enum(ENABLED,DISABLED)
+AWS::ECS::TaskDefinition	ContainerDefinition	Command		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	Cpu		integer
+AWS::ECS::TaskDefinition	ContainerDefinition	CredentialSpecs		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	DependsOn		array<ContainerDependency>
+AWS::ECS::TaskDefinition	ContainerDefinition	DisableNetworking		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	DnsSearchDomains		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	DnsServers		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	DockerLabels		object
+AWS::ECS::TaskDefinition	ContainerDefinition	DockerSecurityOptions		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	EntryPoint		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	Environment		array<KeyValuePair>
+AWS::ECS::TaskDefinition	ContainerDefinition	EnvironmentFiles		array<EnvironmentFile>
+AWS::ECS::TaskDefinition	ContainerDefinition	Essential		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	ExtraHosts		array<HostEntry>
+AWS::ECS::TaskDefinition	ContainerDefinition	FirelensConfiguration		FirelensConfiguration
+AWS::ECS::TaskDefinition	ContainerDefinition	HealthCheck		HealthCheck
+AWS::ECS::TaskDefinition	ContainerDefinition	Hostname		string
+AWS::ECS::TaskDefinition	ContainerDefinition	Image	required	string
+AWS::ECS::TaskDefinition	ContainerDefinition	Interactive		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	Links		array<string>
+AWS::ECS::TaskDefinition	ContainerDefinition	LinuxParameters		LinuxParameters
+AWS::ECS::TaskDefinition	ContainerDefinition	LogConfiguration		LogConfiguration
+AWS::ECS::TaskDefinition	ContainerDefinition	Memory		integer
+AWS::ECS::TaskDefinition	ContainerDefinition	MemoryReservation		integer
+AWS::ECS::TaskDefinition	ContainerDefinition	MountPoints		array<MountPoint>
+AWS::ECS::TaskDefinition	ContainerDefinition	Name	required	string
+AWS::ECS::TaskDefinition	ContainerDefinition	PortMappings		array<PortMapping>
+AWS::ECS::TaskDefinition	ContainerDefinition	Privileged		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	PseudoTerminal		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	ReadonlyRootFilesystem		boolean
+AWS::ECS::TaskDefinition	ContainerDefinition	RepositoryCredentials		RepositoryCredentials
+AWS::ECS::TaskDefinition	ContainerDefinition	ResourceRequirements		array<ResourceRequirement>
+AWS::ECS::TaskDefinition	ContainerDefinition	RestartPolicy		RestartPolicy
+AWS::ECS::TaskDefinition	ContainerDefinition	Secrets		array<Secret>
+AWS::ECS::TaskDefinition	ContainerDefinition	StartTimeout		integer
+AWS::ECS::TaskDefinition	ContainerDefinition	StopTimeout		integer
+AWS::ECS::TaskDefinition	ContainerDefinition	SystemControls		array<SystemControl>
+AWS::ECS::TaskDefinition	ContainerDefinition	Ulimits		array<Ulimit>
+AWS::ECS::TaskDefinition	ContainerDefinition	User		string
+AWS::ECS::TaskDefinition	ContainerDefinition	VersionConsistency		enum(enabled,disabled)
+AWS::ECS::TaskDefinition	ContainerDefinition	VolumesFrom		array<VolumeFrom>
+AWS::ECS::TaskDefinition	ContainerDefinition	WorkingDirectory		string
+AWS::ECS::TaskDefinition	ContainerDependency	Condition		string
+AWS::ECS::TaskDefinition	ContainerDependency	ContainerName		string
+AWS::ECS::TaskDefinition	Device	ContainerPath		string
+AWS::ECS::TaskDefinition	Device	HostPath		string
+AWS::ECS::TaskDefinition	Device	Permissions		array<string>
+AWS::ECS::TaskDefinition	DockerVolumeConfiguration	Autoprovision		boolean
+AWS::ECS::TaskDefinition	DockerVolumeConfiguration	Driver		string
+AWS::ECS::TaskDefinition	DockerVolumeConfiguration	DriverOpts		object
+AWS::ECS::TaskDefinition	DockerVolumeConfiguration	Labels		object
+AWS::ECS::TaskDefinition	DockerVolumeConfiguration	Scope		string
+AWS::ECS::TaskDefinition	EFSVolumeConfiguration	AuthorizationConfig		AuthorizationConfig
+AWS::ECS::TaskDefinition	EFSVolumeConfiguration	FilesystemId	required	string
+AWS::ECS::TaskDefinition	EFSVolumeConfiguration	RootDirectory		string
+AWS::ECS::TaskDefinition	EFSVolumeConfiguration	TransitEncryption		enum(ENABLED,DISABLED)
+AWS::ECS::TaskDefinition	EFSVolumeConfiguration	TransitEncryptionPort		integer
+AWS::ECS::TaskDefinition	EnvironmentFile	Type		string
+AWS::ECS::TaskDefinition	EnvironmentFile	Value		string
+AWS::ECS::TaskDefinition	EphemeralStorage	SizeInGiB		integer
+AWS::ECS::TaskDefinition	FSxAuthorizationConfig	CredentialsParameter	required	string
+AWS::ECS::TaskDefinition	FSxAuthorizationConfig	Domain	required	string
+AWS::ECS::TaskDefinition	FSxWindowsFileServerVolumeConfiguration	AuthorizationConfig		FSxAuthorizationConfig
+AWS::ECS::TaskDefinition	FSxWindowsFileServerVolumeConfiguration	FileSystemId	required	string
+AWS::ECS::TaskDefinition	FSxWindowsFileServerVolumeConfiguration	RootDirectory	required	string
+AWS::ECS::TaskDefinition	FirelensConfiguration	Options		object
+AWS::ECS::TaskDefinition	FirelensConfiguration	Type		string
+AWS::ECS::TaskDefinition	HealthCheck	Command		array<string>
+AWS::ECS::TaskDefinition	HealthCheck	Interval		integer
+AWS::ECS::TaskDefinition	HealthCheck	Retries		integer
+AWS::ECS::TaskDefinition	HealthCheck	StartPeriod		integer
+AWS::ECS::TaskDefinition	HealthCheck	Timeout		integer
+AWS::ECS::TaskDefinition	HostEntry	Hostname		string
+AWS::ECS::TaskDefinition	HostEntry	IpAddress		string
+AWS::ECS::TaskDefinition	HostVolumeProperties	SourcePath		string
+AWS::ECS::TaskDefinition	InferenceAccelerator	DeviceName		string
+AWS::ECS::TaskDefinition	InferenceAccelerator	DeviceType		string
+AWS::ECS::TaskDefinition	KernelCapabilities	Add		array<string>
+AWS::ECS::TaskDefinition	KernelCapabilities	Drop		array<string>
+AWS::ECS::TaskDefinition	KeyValuePair	Name		string
+AWS::ECS::TaskDefinition	KeyValuePair	Value		string
+AWS::ECS::TaskDefinition	LinuxParameters	Capabilities		KernelCapabilities
+AWS::ECS::TaskDefinition	LinuxParameters	Devices		array<Device>
+AWS::ECS::TaskDefinition	LinuxParameters	InitProcessEnabled		boolean
+AWS::ECS::TaskDefinition	LinuxParameters	MaxSwap		integer
+AWS::ECS::TaskDefinition	LinuxParameters	SharedMemorySize		integer
+AWS::ECS::TaskDefinition	LinuxParameters	Swappiness		integer
+AWS::ECS::TaskDefinition	LinuxParameters	Tmpfs		array<Tmpfs>
+AWS::ECS::TaskDefinition	LogConfiguration	LogDriver	required	string
+AWS::ECS::TaskDefinition	LogConfiguration	Options		object
+AWS::ECS::TaskDefinition	LogConfiguration	SecretOptions		array<Secret>
+AWS::ECS::TaskDefinition	MountPoint	ContainerPath		string
+AWS::ECS::TaskDefinition	MountPoint	ReadOnly		boolean
+AWS::ECS::TaskDefinition	MountPoint	SourceVolume		string
+AWS::ECS::TaskDefinition	PortMapping	AppProtocol		enum(http,http2,grpc)
+AWS::ECS::TaskDefinition	PortMapping	ContainerPort		integer
+AWS::ECS::TaskDefinition	PortMapping	ContainerPortRange		string
+AWS::ECS::TaskDefinition	PortMapping	HostPort		integer
+AWS::ECS::TaskDefinition	PortMapping	Name		string
+AWS::ECS::TaskDefinition	PortMapping	Protocol		string
+AWS::ECS::TaskDefinition	ProxyConfiguration	ContainerName	required	string
+AWS::ECS::TaskDefinition	ProxyConfiguration	ProxyConfigurationProperties		array<KeyValuePair>
+AWS::ECS::TaskDefinition	ProxyConfiguration	Type		string
+AWS::ECS::TaskDefinition	RepositoryCredentials	CredentialsParameter		string
+AWS::ECS::TaskDefinition	ResourceRequirement	Type	required	string
+AWS::ECS::TaskDefinition	ResourceRequirement	Value	required	string
+AWS::ECS::TaskDefinition	RestartPolicy	Enabled		boolean
+AWS::ECS::TaskDefinition	RestartPolicy	IgnoredExitCodes		array<integer>
+AWS::ECS::TaskDefinition	RestartPolicy	RestartAttemptPeriod		integer
+AWS::ECS::TaskDefinition	RuntimePlatform	CpuArchitecture		string
+AWS::ECS::TaskDefinition	RuntimePlatform	OperatingSystemFamily		string
+AWS::ECS::TaskDefinition	S3FilesVolumeConfiguration	AccessPointArn		string
+AWS::ECS::TaskDefinition	S3FilesVolumeConfiguration	FileSystemArn	required	string
+AWS::ECS::TaskDefinition	S3FilesVolumeConfiguration	RootDirectory		string
+AWS::ECS::TaskDefinition	S3FilesVolumeConfiguration	TransitEncryptionPort		integer
+AWS::ECS::TaskDefinition	Secret	Name	required	string
+AWS::ECS::TaskDefinition	Secret	ValueFrom	required	string
+AWS::ECS::TaskDefinition	SystemControl	Namespace		string
+AWS::ECS::TaskDefinition	SystemControl	Value		string
+AWS::ECS::TaskDefinition	Tag	Key		string
+AWS::ECS::TaskDefinition	Tag	Value		string
+AWS::ECS::TaskDefinition	TaskDefinitionPlacementConstraint	Expression		string
+AWS::ECS::TaskDefinition	TaskDefinitionPlacementConstraint	Type	required	string
+AWS::ECS::TaskDefinition	Tmpfs	ContainerPath		string
+AWS::ECS::TaskDefinition	Tmpfs	MountOptions		array<string>
+AWS::ECS::TaskDefinition	Tmpfs	Size	required	integer
+AWS::ECS::TaskDefinition	Ulimit	HardLimit	required	integer
+AWS::ECS::TaskDefinition	Ulimit	Name	required	string
+AWS::ECS::TaskDefinition	Ulimit	SoftLimit	required	integer
+AWS::ECS::TaskDefinition	Volume	ConfiguredAtLaunch		boolean
+AWS::ECS::TaskDefinition	Volume	DockerVolumeConfiguration		DockerVolumeConfiguration
+AWS::ECS::TaskDefinition	Volume	EFSVolumeConfiguration		EFSVolumeConfiguration
+AWS::ECS::TaskDefinition	Volume	FSxWindowsFileServerVolumeConfiguration		FSxWindowsFileServerVolumeConfiguration
+AWS::ECS::TaskDefinition	Volume	Host		HostVolumeProperties
+AWS::ECS::TaskDefinition	Volume	Name		string
+AWS::ECS::TaskDefinition	Volume	S3FilesVolumeConfiguration		S3FilesVolumeConfiguration
+AWS::ECS::TaskDefinition	VolumeFrom	ReadOnly		boolean
+AWS::ECS::TaskDefinition	VolumeFrom	SourceContainer		string
+AWS::ElastiCache::CacheCluster	CloudWatchLogsDestinationDetails	LogGroup	required	string
+AWS::ElastiCache::CacheCluster	DestinationDetails	CloudWatchLogsDetails		CloudWatchLogsDestinationDetails
+AWS::ElastiCache::CacheCluster	DestinationDetails	KinesisFirehoseDetails		KinesisFirehoseDestinationDetails
+AWS::ElastiCache::CacheCluster	Endpoint	Address		string
+AWS::ElastiCache::CacheCluster	Endpoint	Port		string
+AWS::ElastiCache::CacheCluster	KinesisFirehoseDestinationDetails	DeliveryStream	required	string
+AWS::ElastiCache::CacheCluster	LogDeliveryConfigurationRequest	DestinationDetails	required	DestinationDetails
+AWS::ElastiCache::CacheCluster	LogDeliveryConfigurationRequest	DestinationType	required	string
+AWS::ElastiCache::CacheCluster	LogDeliveryConfigurationRequest	LogFormat	required	string
+AWS::ElastiCache::CacheCluster	LogDeliveryConfigurationRequest	LogType	required	string
+AWS::ElastiCache::CacheCluster	Tag	Key	required	string
+AWS::ElastiCache::CacheCluster	Tag	Value	required	string
+AWS::ElastiCache::ReplicationGroup	CloudWatchLogsDestinationDetails	LogGroup	required	string
+AWS::ElastiCache::ReplicationGroup	DestinationDetails	CloudWatchLogsDetails		CloudWatchLogsDestinationDetails
+AWS::ElastiCache::ReplicationGroup	DestinationDetails	KinesisFirehoseDetails		KinesisFirehoseDestinationDetails
+AWS::ElastiCache::ReplicationGroup	Endpoint	Address		string
+AWS::ElastiCache::ReplicationGroup	Endpoint	Port		string
+AWS::ElastiCache::ReplicationGroup	KinesisFirehoseDestinationDetails	DeliveryStream	required	string
+AWS::ElastiCache::ReplicationGroup	LogDeliveryConfigurationRequest	DestinationDetails	required	DestinationDetails
+AWS::ElastiCache::ReplicationGroup	LogDeliveryConfigurationRequest	DestinationType	required	string
+AWS::ElastiCache::ReplicationGroup	LogDeliveryConfigurationRequest	LogFormat	required	string
+AWS::ElastiCache::ReplicationGroup	LogDeliveryConfigurationRequest	LogType	required	string
+AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	NodeGroupId		string
+AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	PrimaryAvailabilityZone		string
+AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	ReplicaAvailabilityZones		array<string>
+AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	ReplicaCount		integer
+AWS::ElastiCache::ReplicationGroup	NodeGroupConfiguration	Slots		string
+AWS::ElastiCache::ReplicationGroup	Tag	Key	required	string
+AWS::ElastiCache::ReplicationGroup	Tag	Value	required	string
+AWS::ElasticLoadBalancingV2::Listener	Action	AuthenticateCognitoConfig		AuthenticateCognitoConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	AuthenticateOidcConfig		AuthenticateOidcConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	FixedResponseConfig		FixedResponseConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	ForwardConfig		ForwardConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	JwtValidationConfig		JwtValidationConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	Order		integer
+AWS::ElasticLoadBalancingV2::Listener	Action	RedirectConfig		RedirectConfig
+AWS::ElasticLoadBalancingV2::Listener	Action	TargetGroupArn		string
+AWS::ElasticLoadBalancingV2::Listener	Action	Type	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	AuthenticationRequestExtraParams		object
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	OnUnauthenticatedRequest		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	Scope		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	SessionCookieName		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	SessionTimeout		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	UserPoolArn	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	UserPoolClientId	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateCognitoConfig	UserPoolDomain	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	AuthenticationRequestExtraParams		object
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	AuthorizationEndpoint	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	ClientId	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	ClientSecret		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	Issuer	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	OnUnauthenticatedRequest		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	Scope		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	SessionCookieName		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	SessionTimeout		string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	TokenEndpoint	required	string
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	UseExistingClientSecret		boolean
+AWS::ElasticLoadBalancingV2::Listener	AuthenticateOidcConfig	UserInfoEndpoint	required	string
+AWS::ElasticLoadBalancingV2::Listener	Certificate	CertificateArn		string
+AWS::ElasticLoadBalancingV2::Listener	FixedResponseConfig	ContentType		string
+AWS::ElasticLoadBalancingV2::Listener	FixedResponseConfig	MessageBody		string
+AWS::ElasticLoadBalancingV2::Listener	FixedResponseConfig	StatusCode	required	string
+AWS::ElasticLoadBalancingV2::Listener	ForwardConfig	TargetGroupStickinessConfig		TargetGroupStickinessConfig
+AWS::ElasticLoadBalancingV2::Listener	ForwardConfig	TargetGroups		array<TargetGroupTuple>
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationActionAdditionalClaim	Format	required	string
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationActionAdditionalClaim	Name	required	string
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationActionAdditionalClaim	Values	required	array<string>
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationConfig	AdditionalClaims		array<JwtValidationActionAdditionalClaim>
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationConfig	Issuer	required	string
+AWS::ElasticLoadBalancingV2::Listener	JwtValidationConfig	JwksEndpoint	required	string
+AWS::ElasticLoadBalancingV2::Listener	ListenerAttribute	Key		string
+AWS::ElasticLoadBalancingV2::Listener	ListenerAttribute	Value		string
+AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication	AdvertiseTrustStoreCaNames		string
+AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication	IgnoreClientCertificateExpiry		boolean
+AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication	Mode		string
+AWS::ElasticLoadBalancingV2::Listener	MutualAuthentication	TrustStoreArn		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	Host		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	Path		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	Port		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	Protocol		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	Query		string
+AWS::ElasticLoadBalancingV2::Listener	RedirectConfig	StatusCode	required	string
+AWS::ElasticLoadBalancingV2::Listener	Tag	Key	required	string
+AWS::ElasticLoadBalancingV2::Listener	Tag	Value	required	string
+AWS::ElasticLoadBalancingV2::Listener	TargetGroupStickinessConfig	DurationSeconds		integer
+AWS::ElasticLoadBalancingV2::Listener	TargetGroupStickinessConfig	Enabled		boolean
+AWS::ElasticLoadBalancingV2::Listener	TargetGroupTuple	TargetGroupArn		string
+AWS::ElasticLoadBalancingV2::Listener	TargetGroupTuple	Weight		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	AuthenticateCognitoConfig		AuthenticateCognitoConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	AuthenticateOidcConfig		AuthenticateOidcConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	FixedResponseConfig		FixedResponseConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	ForwardConfig		ForwardConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	JwtValidationConfig		JwtValidationConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	Order		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	RedirectConfig		RedirectConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	TargetGroupArn		string
+AWS::ElasticLoadBalancingV2::ListenerRule	Action	Type	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	AuthenticationRequestExtraParams		object
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	OnUnauthenticatedRequest		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	Scope		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	SessionCookieName		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	SessionTimeout		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	UserPoolArn	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	UserPoolClientId	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateCognitoConfig	UserPoolDomain	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	AuthenticationRequestExtraParams		object
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	AuthorizationEndpoint	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	ClientId	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	ClientSecret		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	Issuer	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	OnUnauthenticatedRequest		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	Scope		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	SessionCookieName		string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	SessionTimeout		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	TokenEndpoint	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	UseExistingClientSecret		boolean
+AWS::ElasticLoadBalancingV2::ListenerRule	AuthenticateOidcConfig	UserInfoEndpoint	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	FixedResponseConfig	ContentType		string
+AWS::ElasticLoadBalancingV2::ListenerRule	FixedResponseConfig	MessageBody		string
+AWS::ElasticLoadBalancingV2::ListenerRule	FixedResponseConfig	StatusCode	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	ForwardConfig	TargetGroupStickinessConfig		TargetGroupStickinessConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	ForwardConfig	TargetGroups		array<TargetGroupTuple>
+AWS::ElasticLoadBalancingV2::ListenerRule	HostHeaderConfig	RegexValues		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	HostHeaderConfig	Values		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	HttpHeaderConfig	HttpHeaderName		string
+AWS::ElasticLoadBalancingV2::ListenerRule	HttpHeaderConfig	RegexValues		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	HttpHeaderConfig	Values		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	HttpRequestMethodConfig	Values		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationActionAdditionalClaim	Format	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationActionAdditionalClaim	Name	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationActionAdditionalClaim	Values	required	array<string>
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationConfig	AdditionalClaims		array<JwtValidationActionAdditionalClaim>
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationConfig	Issuer	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	JwtValidationConfig	JwksEndpoint	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	PathPatternConfig	RegexValues		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	PathPatternConfig	Values		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	QueryStringConfig	Values		array<QueryStringKeyValue>
+AWS::ElasticLoadBalancingV2::ListenerRule	QueryStringKeyValue	Key		string
+AWS::ElasticLoadBalancingV2::ListenerRule	QueryStringKeyValue	Value		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	Host		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	Path		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	Port		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	Protocol		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	Query		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RedirectConfig	StatusCode	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	RewriteConfig	Regex	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	RewriteConfig	Replace	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	RewriteConfigObject	Rewrites	required	RewriteConfigList
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	Field		string
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	HostHeaderConfig		HostHeaderConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	HttpHeaderConfig		HttpHeaderConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	HttpRequestMethodConfig		HttpRequestMethodConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	PathPatternConfig		PathPatternConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	QueryStringConfig		QueryStringConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	RegexValues		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	SourceIpConfig		SourceIpConfig
+AWS::ElasticLoadBalancingV2::ListenerRule	RuleCondition	Values		ListOfStrings
+AWS::ElasticLoadBalancingV2::ListenerRule	SourceIpConfig	IpAddressType		string
+AWS::ElasticLoadBalancingV2::ListenerRule	SourceIpConfig	Values		array<string>
+AWS::ElasticLoadBalancingV2::ListenerRule	Tag	Key	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	Tag	Value	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	TargetGroupStickinessConfig	DurationSeconds		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	TargetGroupStickinessConfig	Enabled		boolean
+AWS::ElasticLoadBalancingV2::ListenerRule	TargetGroupTuple	TargetGroupArn		string
+AWS::ElasticLoadBalancingV2::ListenerRule	TargetGroupTuple	Weight		integer
+AWS::ElasticLoadBalancingV2::ListenerRule	Transform	HostHeaderRewriteConfig		RewriteConfigObject
+AWS::ElasticLoadBalancingV2::ListenerRule	Transform	Type	required	string
+AWS::ElasticLoadBalancingV2::ListenerRule	Transform	UrlRewriteConfig		RewriteConfigObject
+AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerAttribute	Key		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	LoadBalancerAttribute	Value		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	MinimumLoadBalancerCapacity	CapacityUnits	required	integer
+AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMapping	AllocationId		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMapping	IPv6Address		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMapping	PrivateIPv4Address		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMapping	SourceNatIpv6Prefix		string
+AWS::ElasticLoadBalancingV2::LoadBalancer	SubnetMapping	SubnetId	required	string
+AWS::ElasticLoadBalancingV2::LoadBalancer	Tag	Key	required	string
+AWS::ElasticLoadBalancingV2::LoadBalancer	Tag	Value		string
+AWS::ElasticLoadBalancingV2::TargetGroup	Matcher	GrpcCode		string
+AWS::ElasticLoadBalancingV2::TargetGroup	Matcher	HttpCode		string
+AWS::ElasticLoadBalancingV2::TargetGroup	Tag	Key	required	string
+AWS::ElasticLoadBalancingV2::TargetGroup	Tag	Value	required	string
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetDescription	AvailabilityZone		string
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetDescription	Id	required	string
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetDescription	Port		integer
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetDescription	QuicServerId		string
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupAttribute	Key		string
+AWS::ElasticLoadBalancingV2::TargetGroup	TargetGroupAttribute	Value		string
+AWS::Events::EventBus	Tag	Key	required	string
+AWS::Events::EventBus	Tag	Value	required	string
+AWS::Events::Rule	AppSyncParameters	GraphQLOperation	required	string
+AWS::Events::Rule	AwsVpcConfiguration	AssignPublicIp		string
+AWS::Events::Rule	AwsVpcConfiguration	SecurityGroups		array<string>
+AWS::Events::Rule	AwsVpcConfiguration	Subnets	required	array<string>
+AWS::Events::Rule	BatchArrayProperties	Size		integer
+AWS::Events::Rule	BatchParameters	ArrayProperties		BatchArrayProperties
+AWS::Events::Rule	BatchParameters	JobDefinition	required	string
+AWS::Events::Rule	BatchParameters	JobName	required	string
+AWS::Events::Rule	BatchParameters	RetryStrategy		BatchRetryStrategy
+AWS::Events::Rule	BatchRetryStrategy	Attempts		integer
+AWS::Events::Rule	CapacityProviderStrategyItem	Base		integer
+AWS::Events::Rule	CapacityProviderStrategyItem	CapacityProvider	required	string
+AWS::Events::Rule	CapacityProviderStrategyItem	Weight		integer
+AWS::Events::Rule	DeadLetterConfig	Arn		string
+AWS::Events::Rule	EcsParameters	CapacityProviderStrategy		array<CapacityProviderStrategyItem>
+AWS::Events::Rule	EcsParameters	EnableECSManagedTags		boolean
+AWS::Events::Rule	EcsParameters	EnableExecuteCommand		boolean
+AWS::Events::Rule	EcsParameters	Group		string
+AWS::Events::Rule	EcsParameters	LaunchType		string
+AWS::Events::Rule	EcsParameters	NetworkConfiguration		NetworkConfiguration
+AWS::Events::Rule	EcsParameters	PlacementConstraints		array<PlacementConstraint>
+AWS::Events::Rule	EcsParameters	PlacementStrategies		array<PlacementStrategy>
+AWS::Events::Rule	EcsParameters	PlatformVersion		string
+AWS::Events::Rule	EcsParameters	PropagateTags		string
+AWS::Events::Rule	EcsParameters	ReferenceId		string
+AWS::Events::Rule	EcsParameters	TagList		array<Tag>
+AWS::Events::Rule	EcsParameters	TaskCount		integer
+AWS::Events::Rule	EcsParameters	TaskDefinitionArn	required	string
+AWS::Events::Rule	HttpParameters	HeaderParameters		object
+AWS::Events::Rule	HttpParameters	PathParameterValues		array<string>
+AWS::Events::Rule	HttpParameters	QueryStringParameters		object
+AWS::Events::Rule	InputTransformer	InputPathsMap		object
+AWS::Events::Rule	InputTransformer	InputTemplate	required	string
+AWS::Events::Rule	KinesisParameters	PartitionKeyPath	required	string
+AWS::Events::Rule	NetworkConfiguration	AwsVpcConfiguration		AwsVpcConfiguration
+AWS::Events::Rule	PlacementConstraint	Expression		string
+AWS::Events::Rule	PlacementConstraint	Type		string
+AWS::Events::Rule	PlacementStrategy	Field		string
+AWS::Events::Rule	PlacementStrategy	Type		string
+AWS::Events::Rule	RedshiftDataParameters	Database	required	string
+AWS::Events::Rule	RedshiftDataParameters	DbUser		string
+AWS::Events::Rule	RedshiftDataParameters	SecretManagerArn		string
+AWS::Events::Rule	RedshiftDataParameters	Sql		string
+AWS::Events::Rule	RedshiftDataParameters	Sqls		array<string>
+AWS::Events::Rule	RedshiftDataParameters	StatementName		string
+AWS::Events::Rule	RedshiftDataParameters	WithEvent		boolean
+AWS::Events::Rule	RetryPolicy	MaximumEventAgeInSeconds		integer
+AWS::Events::Rule	RetryPolicy	MaximumRetryAttempts		integer
+AWS::Events::Rule	RunCommandParameters	RunCommandTargets	required	array<RunCommandTarget>
+AWS::Events::Rule	RunCommandTarget	Key	required	string
+AWS::Events::Rule	RunCommandTarget	Values	required	array<string>
+AWS::Events::Rule	SageMakerPipelineParameter	Name	required	string
+AWS::Events::Rule	SageMakerPipelineParameter	Value	required	string
+AWS::Events::Rule	SageMakerPipelineParameters	PipelineParameterList		array<SageMakerPipelineParameter>
+AWS::Events::Rule	SqsParameters	MessageGroupId	required	string
+AWS::Events::Rule	Tag	Key		string
+AWS::Events::Rule	Tag	Value		string
+AWS::Events::Rule	Target	AppSyncParameters		AppSyncParameters
+AWS::Events::Rule	Target	Arn	required	string
+AWS::Events::Rule	Target	BatchParameters		BatchParameters
+AWS::Events::Rule	Target	DeadLetterConfig		DeadLetterConfig
+AWS::Events::Rule	Target	EcsParameters		EcsParameters
+AWS::Events::Rule	Target	HttpParameters		HttpParameters
+AWS::Events::Rule	Target	Id	required	string
+AWS::Events::Rule	Target	Input		string
+AWS::Events::Rule	Target	InputPath		string
+AWS::Events::Rule	Target	InputTransformer		InputTransformer
+AWS::Events::Rule	Target	KinesisParameters		KinesisParameters
+AWS::Events::Rule	Target	RedshiftDataParameters		RedshiftDataParameters
+AWS::Events::Rule	Target	RetryPolicy		RetryPolicy
+AWS::Events::Rule	Target	RoleArn		string
+AWS::Events::Rule	Target	RunCommandParameters		RunCommandParameters
+AWS::Events::Rule	Target	SageMakerPipelineParameters		SageMakerPipelineParameters
+AWS::Events::Rule	Target	SqsParameters		SqsParameters
+AWS::IAM::Role	Policy	PolicyDocument	required	object|string
+AWS::IAM::Role	Policy	PolicyName	required	string
+AWS::IAM::Role	Tag	Key	required	string
+AWS::IAM::Role	Tag	Value	required	string
+AWS::Lambda::Alias	AliasRoutingConfiguration	AdditionalVersionWeights		array<VersionWeight>
+AWS::Lambda::Alias	ProvisionedConcurrencyConfiguration	ProvisionedConcurrentExecutions	required	integer
+AWS::Lambda::Alias	VersionWeight	FunctionVersion	required	string
+AWS::Lambda::Alias	VersionWeight	FunctionWeight	required	number
+AWS::Lambda::Function	CapacityProviderConfig	LambdaManagedInstancesCapacityProviderConfig	required	LambdaManagedInstancesCapacityProviderConfig
+AWS::Lambda::Function	Code	ImageUri		string
+AWS::Lambda::Function	Code	S3Bucket		string
+AWS::Lambda::Function	Code	S3Key		string
+AWS::Lambda::Function	Code	S3ObjectStorageMode		enum(COPY,REFERENCE)
+AWS::Lambda::Function	Code	S3ObjectVersion		string
+AWS::Lambda::Function	Code	SourceKMSKeyArn		string
+AWS::Lambda::Function	Code	ZipFile		string
+AWS::Lambda::Function	DeadLetterConfig	TargetArn		string
+AWS::Lambda::Function	DurableConfig	ExecutionTimeout	required	integer
+AWS::Lambda::Function	DurableConfig	KMSKeyArn		string
+AWS::Lambda::Function	DurableConfig	RetentionPeriodInDays		integer
+AWS::Lambda::Function	Environment	Variables		object
+AWS::Lambda::Function	EphemeralStorage	Size	required	integer
+AWS::Lambda::Function	FileSystemConfig	Arn	required	string
+AWS::Lambda::Function	FileSystemConfig	LocalMountPath	required	string
+AWS::Lambda::Function	FunctionScalingConfig	MaxExecutionEnvironments		integer
+AWS::Lambda::Function	FunctionScalingConfig	MinExecutionEnvironments		integer
+AWS::Lambda::Function	ImageConfig	Command		array<string>
+AWS::Lambda::Function	ImageConfig	EntryPoint		array<string>
+AWS::Lambda::Function	ImageConfig	WorkingDirectory		string
+AWS::Lambda::Function	LambdaManagedInstancesCapacityProviderConfig	CapacityProviderArn	required	string
+AWS::Lambda::Function	LambdaManagedInstancesCapacityProviderConfig	ExecutionEnvironmentMemoryGiBPerVCpu		number
+AWS::Lambda::Function	LambdaManagedInstancesCapacityProviderConfig	PerExecutionEnvironmentMaxConcurrency		integer
+AWS::Lambda::Function	LoggingConfig	ApplicationLogLevel		enum(TRACE,DEBUG,INFO,WARN,ERROR,FATAL)
+AWS::Lambda::Function	LoggingConfig	LogFormat		enum(Text,JSON)
+AWS::Lambda::Function	LoggingConfig	LogGroup		string
+AWS::Lambda::Function	LoggingConfig	SystemLogLevel		enum(DEBUG,INFO,WARN)
+AWS::Lambda::Function	RuntimeManagementConfig	RuntimeVersionArn		string
+AWS::Lambda::Function	RuntimeManagementConfig	UpdateRuntimeOn	required	enum(Auto,FunctionUpdate,Manual)
+AWS::Lambda::Function	SnapStart	ApplyOn	required	enum(PublishedVersions,None)
+AWS::Lambda::Function	SnapStartResponse	ApplyOn		enum(PublishedVersions,None)
+AWS::Lambda::Function	SnapStartResponse	OptimizationStatus		enum(On,Off)
+AWS::Lambda::Function	Tag	Key	required	string
+AWS::Lambda::Function	Tag	Value		string
+AWS::Lambda::Function	TenancyConfig	TenantIsolationMode	required	enum(PER_TENANT)
+AWS::Lambda::Function	TracingConfig	Mode		enum(Active,PassThrough)
+AWS::Lambda::Function	VpcConfig	Ipv6AllowedForDualStack		boolean
+AWS::Lambda::Function	VpcConfig	SecurityGroupIds		array<string>
+AWS::Lambda::Function	VpcConfig	SubnetIds		array<string>
+AWS::Lambda::Version	FunctionScalingConfig	MaxExecutionEnvironments		integer
+AWS::Lambda::Version	FunctionScalingConfig	MinExecutionEnvironments		integer
+AWS::Lambda::Version	ProvisionedConcurrencyConfiguration	ProvisionedConcurrentExecutions	required	integer
+AWS::Lambda::Version	RuntimePolicy	RuntimeVersionArn		string
+AWS::Lambda::Version	RuntimePolicy	UpdateRuntimeOn	required	string
+AWS::RDS::DBInstance	AdditionalStorageVolume	AllocatedStorage		string
+AWS::RDS::DBInstance	AdditionalStorageVolume	Iops		integer
+AWS::RDS::DBInstance	AdditionalStorageVolume	MaxAllocatedStorage		integer
+AWS::RDS::DBInstance	AdditionalStorageVolume	StorageThroughput		integer
+AWS::RDS::DBInstance	AdditionalStorageVolume	StorageType		string
+AWS::RDS::DBInstance	AdditionalStorageVolume	VolumeName		string
+AWS::RDS::DBInstance	CertificateDetails	CAIdentifier		string
+AWS::RDS::DBInstance	CertificateDetails	ValidTill		string
+AWS::RDS::DBInstance	DBInstanceRole	FeatureName	required	string
+AWS::RDS::DBInstance	DBInstanceRole	RoleArn	required	string
+AWS::RDS::DBInstance	DBInstanceStatusInfo	Message		string
+AWS::RDS::DBInstance	DBInstanceStatusInfo	Normal		boolean
+AWS::RDS::DBInstance	DBInstanceStatusInfo	Status		string
+AWS::RDS::DBInstance	DBInstanceStatusInfo	StatusType		string
+AWS::RDS::DBInstance	Endpoint	Address		string
+AWS::RDS::DBInstance	Endpoint	HostedZoneId		string
+AWS::RDS::DBInstance	Endpoint	Port		string
+AWS::RDS::DBInstance	MasterUserSecret	KmsKeyId		string
+AWS::RDS::DBInstance	MasterUserSecret	SecretArn		string
+AWS::RDS::DBInstance	ProcessorFeature	Name		enum(coreCount,threadsPerCore)
+AWS::RDS::DBInstance	ProcessorFeature	Value		string
+AWS::RDS::DBInstance	Tag	Key	required	string
+AWS::RDS::DBInstance	Tag	Value		string
+AWS::RDS::DBSubnetGroup	Tag	Key	required	string
+AWS::RDS::DBSubnetGroup	Tag	Value		string
+AWS::S3::Bucket	AbortIncompleteMultipartUpload	DaysAfterInitiation	required	integer
+AWS::S3::Bucket	AccelerateConfiguration	AccelerationStatus	required	enum(Enabled,Suspended)
+AWS::S3::Bucket	AccessControlTranslation	Owner	required	string
+AWS::S3::Bucket	AnalyticsConfiguration	Id	required	string
+AWS::S3::Bucket	AnalyticsConfiguration	Prefix		string
+AWS::S3::Bucket	AnalyticsConfiguration	StorageClassAnalysis	required	StorageClassAnalysis
+AWS::S3::Bucket	AnalyticsConfiguration	TagFilters		array<TagFilter>
+AWS::S3::Bucket	AnnotationTableConfiguration	ConfigurationState	required	enum(ENABLED,DISABLED)
+AWS::S3::Bucket	AnnotationTableConfiguration	EncryptionConfiguration		MetadataTableEncryptionConfiguration
+AWS::S3::Bucket	AnnotationTableConfiguration	Role		string
+AWS::S3::Bucket	AnnotationTableConfiguration	TableArn		string
+AWS::S3::Bucket	AnnotationTableConfiguration	TableName		string
+AWS::S3::Bucket	BlockedEncryptionTypes	EncryptionType		BlockedEncryptionTypeList
+AWS::S3::Bucket	BucketEncryption	ServerSideEncryptionConfiguration	required	array<ServerSideEncryptionRule>
+AWS::S3::Bucket	CorsConfiguration	CorsRules	required	array<CorsRule>
+AWS::S3::Bucket	CorsRule	AllowedHeaders		array<string>
+AWS::S3::Bucket	CorsRule	AllowedMethods	required	array<string>
+AWS::S3::Bucket	CorsRule	AllowedOrigins	required	array<string>
+AWS::S3::Bucket	CorsRule	ExposedHeaders		array<string>
+AWS::S3::Bucket	CorsRule	Id		string
+AWS::S3::Bucket	CorsRule	MaxAge		integer
+AWS::S3::Bucket	DataExport	Destination	required	Destination
+AWS::S3::Bucket	DataExport	OutputSchemaVersion	required	string
+AWS::S3::Bucket	DefaultRetention	Days		integer
+AWS::S3::Bucket	DefaultRetention	Mode		enum(COMPLIANCE,GOVERNANCE)
+AWS::S3::Bucket	DefaultRetention	Years		integer
+AWS::S3::Bucket	DeleteMarkerReplication	Status		enum(Disabled,Enabled)
+AWS::S3::Bucket	Destination	BucketAccountId		string
+AWS::S3::Bucket	Destination	BucketArn	required	string
+AWS::S3::Bucket	Destination	Format	required	enum(CSV,ORC,Parquet)
+AWS::S3::Bucket	Destination	Prefix		string
+AWS::S3::Bucket	EncryptionConfiguration	ReplicaKmsKeyID	required	string
+AWS::S3::Bucket	EventBridgeConfiguration	EventBridgeEnabled	required	boolean
+AWS::S3::Bucket	FilterRule	Name	required	string
+AWS::S3::Bucket	FilterRule	Value	required	string
+AWS::S3::Bucket	IntelligentTieringConfiguration	Id	required	string
+AWS::S3::Bucket	IntelligentTieringConfiguration	Prefix		string
+AWS::S3::Bucket	IntelligentTieringConfiguration	Status	required	enum(Disabled,Enabled)
+AWS::S3::Bucket	IntelligentTieringConfiguration	TagFilters		array<TagFilter>
+AWS::S3::Bucket	IntelligentTieringConfiguration	Tierings	required	array<Tiering>
+AWS::S3::Bucket	InventoryConfiguration	Destination	required	Destination
+AWS::S3::Bucket	InventoryConfiguration	Enabled	required	boolean
+AWS::S3::Bucket	InventoryConfiguration	Id	required	string
+AWS::S3::Bucket	InventoryConfiguration	IncludedObjectVersions	required	enum(All,Current)
+AWS::S3::Bucket	InventoryConfiguration	OptionalFields		array<string>
+AWS::S3::Bucket	InventoryConfiguration	Prefix		string
+AWS::S3::Bucket	InventoryConfiguration	ScheduleFrequency	required	enum(Daily,Weekly)
+AWS::S3::Bucket	InventoryTableConfiguration	ConfigurationState	required	enum(ENABLED,DISABLED)
+AWS::S3::Bucket	InventoryTableConfiguration	EncryptionConfiguration		MetadataTableEncryptionConfiguration
+AWS::S3::Bucket	InventoryTableConfiguration	TableArn		string
+AWS::S3::Bucket	InventoryTableConfiguration	TableName		string
+AWS::S3::Bucket	JournalTableConfiguration	EncryptionConfiguration		MetadataTableEncryptionConfiguration
+AWS::S3::Bucket	JournalTableConfiguration	RecordExpiration	required	RecordExpiration
+AWS::S3::Bucket	JournalTableConfiguration	TableArn		string
+AWS::S3::Bucket	JournalTableConfiguration	TableName		string
+AWS::S3::Bucket	LambdaConfiguration	Event	required	string
+AWS::S3::Bucket	LambdaConfiguration	Filter		NotificationFilter
+AWS::S3::Bucket	LambdaConfiguration	Function	required	string
+AWS::S3::Bucket	LifecycleConfiguration	Rules	required	array<Rule>
+AWS::S3::Bucket	LifecycleConfiguration	TransitionDefaultMinimumObjectSize		enum(varies_by_storage_class,all_storage_classes_128K)
+AWS::S3::Bucket	LoggingConfiguration	DestinationBucketName		string
+AWS::S3::Bucket	LoggingConfiguration	LogFilePrefix		string
+AWS::S3::Bucket	LoggingConfiguration	TargetObjectKeyFormat		TargetObjectKeyFormat
+AWS::S3::Bucket	MetadataConfiguration	AnnotationTableConfiguration		AnnotationTableConfiguration
+AWS::S3::Bucket	MetadataConfiguration	Destination		MetadataDestination
+AWS::S3::Bucket	MetadataConfiguration	InventoryTableConfiguration		InventoryTableConfiguration
+AWS::S3::Bucket	MetadataConfiguration	JournalTableConfiguration	required	JournalTableConfiguration
+AWS::S3::Bucket	MetadataDestination	TableBucketArn		string
+AWS::S3::Bucket	MetadataDestination	TableBucketType	required	enum(aws,customer)
+AWS::S3::Bucket	MetadataDestination	TableNamespace		string
+AWS::S3::Bucket	MetadataTableConfiguration	S3TablesDestination	required	S3TablesDestination
+AWS::S3::Bucket	MetadataTableEncryptionConfiguration	KmsKeyArn		string
+AWS::S3::Bucket	MetadataTableEncryptionConfiguration	SseAlgorithm	required	enum(aws:kms,AES256)
+AWS::S3::Bucket	Metrics	EventThreshold		ReplicationTimeValue
+AWS::S3::Bucket	Metrics	Status	required	enum(Disabled,Enabled)
+AWS::S3::Bucket	MetricsConfiguration	AccessPointArn		string
+AWS::S3::Bucket	MetricsConfiguration	Id	required	string
+AWS::S3::Bucket	MetricsConfiguration	Prefix		string
+AWS::S3::Bucket	MetricsConfiguration	TagFilters		array<TagFilter>
+AWS::S3::Bucket	NoncurrentVersionExpiration	NewerNoncurrentVersions		integer
+AWS::S3::Bucket	NoncurrentVersionExpiration	NoncurrentDays	required	integer
+AWS::S3::Bucket	NoncurrentVersionTransition	NewerNoncurrentVersions		integer
+AWS::S3::Bucket	NoncurrentVersionTransition	StorageClass	required	enum(DEEP_ARCHIVE,GLACIER,Glacier,GLACIER_IR,INTELLIGENT_TIERING,ONEZONE_IA…)
+AWS::S3::Bucket	NoncurrentVersionTransition	TransitionInDays	required	integer
+AWS::S3::Bucket	NotificationConfiguration	EventBridgeConfiguration		EventBridgeConfiguration
+AWS::S3::Bucket	NotificationConfiguration	LambdaConfigurations		array<LambdaConfiguration>
+AWS::S3::Bucket	NotificationConfiguration	QueueConfigurations		array<QueueConfiguration>
+AWS::S3::Bucket	NotificationConfiguration	TopicConfigurations		array<TopicConfiguration>
+AWS::S3::Bucket	NotificationFilter	S3Key	required	S3KeyFilter
+AWS::S3::Bucket	ObjectLockConfiguration	ObjectLockEnabled		string
+AWS::S3::Bucket	ObjectLockConfiguration	Rule		ObjectLockRule
+AWS::S3::Bucket	ObjectLockRule	DefaultRetention		DefaultRetention
+AWS::S3::Bucket	OwnershipControls	Rules	required	array<OwnershipControlsRule>
+AWS::S3::Bucket	OwnershipControlsRule	ObjectOwnership		enum(ObjectWriter,BucketOwnerPreferred,BucketOwnerEnforced)
+AWS::S3::Bucket	PartitionedPrefix	PartitionDateSource		enum(EventTime,DeliveryTime)
+AWS::S3::Bucket	PublicAccessBlockConfiguration	BlockPublicAcls		boolean
+AWS::S3::Bucket	PublicAccessBlockConfiguration	BlockPublicPolicy		boolean
+AWS::S3::Bucket	PublicAccessBlockConfiguration	IgnorePublicAcls		boolean
+AWS::S3::Bucket	PublicAccessBlockConfiguration	RestrictPublicBuckets		boolean
+AWS::S3::Bucket	QueueConfiguration	Event	required	string
+AWS::S3::Bucket	QueueConfiguration	Filter		NotificationFilter
+AWS::S3::Bucket	QueueConfiguration	Queue	required	string
+AWS::S3::Bucket	RecordExpiration	Days		integer
+AWS::S3::Bucket	RecordExpiration	Expiration	required	enum(ENABLED,DISABLED)
+AWS::S3::Bucket	RedirectAllRequestsTo	HostName	required	string
+AWS::S3::Bucket	RedirectAllRequestsTo	Protocol		enum(http,https)
+AWS::S3::Bucket	RedirectRule	HostName		string
+AWS::S3::Bucket	RedirectRule	HttpRedirectCode		string
+AWS::S3::Bucket	RedirectRule	Protocol		enum(http,https)
+AWS::S3::Bucket	RedirectRule	ReplaceKeyPrefixWith		string
+AWS::S3::Bucket	RedirectRule	ReplaceKeyWith		string
+AWS::S3::Bucket	ReplicaModifications	Status	required	enum(Enabled,Disabled)
+AWS::S3::Bucket	ReplicationConfiguration	Role	required	string
+AWS::S3::Bucket	ReplicationConfiguration	Rules	required	array<ReplicationRule>
+AWS::S3::Bucket	ReplicationDestination	AccessControlTranslation		AccessControlTranslation
+AWS::S3::Bucket	ReplicationDestination	Account		string
+AWS::S3::Bucket	ReplicationDestination	Bucket	required	string
+AWS::S3::Bucket	ReplicationDestination	EncryptionConfiguration		EncryptionConfiguration
+AWS::S3::Bucket	ReplicationDestination	Metrics		Metrics
+AWS::S3::Bucket	ReplicationDestination	ReplicationTime		ReplicationTime
+AWS::S3::Bucket	ReplicationDestination	StorageClass		enum(DEEP_ARCHIVE,GLACIER,GLACIER_IR,INTELLIGENT_TIERING,ONEZONE_IA,REDUCED_REDUNDANCY…)
+AWS::S3::Bucket	ReplicationRule	DeleteMarkerReplication		DeleteMarkerReplication
+AWS::S3::Bucket	ReplicationRule	Destination	required	ReplicationDestination
+AWS::S3::Bucket	ReplicationRule	Filter		ReplicationRuleFilter
+AWS::S3::Bucket	ReplicationRule	Id		string
+AWS::S3::Bucket	ReplicationRule	Prefix		string
+AWS::S3::Bucket	ReplicationRule	Priority		integer
+AWS::S3::Bucket	ReplicationRule	SourceSelectionCriteria		SourceSelectionCriteria
+AWS::S3::Bucket	ReplicationRule	Status	required	enum(Disabled,Enabled)
+AWS::S3::Bucket	ReplicationRuleAndOperator	Prefix		string
+AWS::S3::Bucket	ReplicationRuleAndOperator	TagFilters		array<TagFilter>
+AWS::S3::Bucket	ReplicationRuleFilter	And		ReplicationRuleAndOperator
+AWS::S3::Bucket	ReplicationRuleFilter	Prefix		string
+AWS::S3::Bucket	ReplicationRuleFilter	TagFilter		TagFilter
+AWS::S3::Bucket	ReplicationTime	Status	required	enum(Disabled,Enabled)
+AWS::S3::Bucket	ReplicationTime	Time	required	ReplicationTimeValue
+AWS::S3::Bucket	ReplicationTimeValue	Minutes	required	integer
+AWS::S3::Bucket	RoutingRule	RedirectRule	required	RedirectRule
+AWS::S3::Bucket	RoutingRule	RoutingRuleCondition		RoutingRuleCondition
+AWS::S3::Bucket	RoutingRuleCondition	HttpErrorCodeReturnedEquals		string
+AWS::S3::Bucket	RoutingRuleCondition	KeyPrefixEquals		string
+AWS::S3::Bucket	Rule	AbortIncompleteMultipartUpload		AbortIncompleteMultipartUpload
+AWS::S3::Bucket	Rule	ExpirationDate		iso8601UTC
+AWS::S3::Bucket	Rule	ExpirationInDays		integer
+AWS::S3::Bucket	Rule	ExpiredObjectDeleteMarker		boolean
+AWS::S3::Bucket	Rule	Id		string
+AWS::S3::Bucket	Rule	NoncurrentVersionExpiration		NoncurrentVersionExpiration
+AWS::S3::Bucket	Rule	NoncurrentVersionExpirationInDays		integer
+AWS::S3::Bucket	Rule	NoncurrentVersionTransition		NoncurrentVersionTransition
+AWS::S3::Bucket	Rule	NoncurrentVersionTransitions		array<NoncurrentVersionTransition>
+AWS::S3::Bucket	Rule	ObjectSizeGreaterThan		string
+AWS::S3::Bucket	Rule	ObjectSizeLessThan		string
+AWS::S3::Bucket	Rule	Prefix		string
+AWS::S3::Bucket	Rule	Status	required	enum(Enabled,Disabled)
+AWS::S3::Bucket	Rule	TagFilters		array<TagFilter>
+AWS::S3::Bucket	Rule	Transition		Transition
+AWS::S3::Bucket	Rule	Transitions		array<Transition>
+AWS::S3::Bucket	S3KeyFilter	Rules	required	array<FilterRule>
+AWS::S3::Bucket	S3TablesDestination	TableArn		string
+AWS::S3::Bucket	S3TablesDestination	TableBucketArn	required	string
+AWS::S3::Bucket	S3TablesDestination	TableName	required	string
+AWS::S3::Bucket	S3TablesDestination	TableNamespace		string
+AWS::S3::Bucket	ServerSideEncryptionByDefault	KMSMasterKeyID		string
+AWS::S3::Bucket	ServerSideEncryptionByDefault	SSEAlgorithm	required	enum(aws:kms,AES256,aws:kms:dsse)
+AWS::S3::Bucket	ServerSideEncryptionRule	BlockedEncryptionTypes		BlockedEncryptionTypes
+AWS::S3::Bucket	ServerSideEncryptionRule	BucketKeyEnabled		boolean
+AWS::S3::Bucket	ServerSideEncryptionRule	ServerSideEncryptionByDefault		ServerSideEncryptionByDefault
+AWS::S3::Bucket	SourceSelectionCriteria	ReplicaModifications		ReplicaModifications
+AWS::S3::Bucket	SourceSelectionCriteria	SseKmsEncryptedObjects		SseKmsEncryptedObjects
+AWS::S3::Bucket	SseKmsEncryptedObjects	Status	required	enum(Disabled,Enabled)
+AWS::S3::Bucket	StorageClassAnalysis	DataExport		DataExport
+AWS::S3::Bucket	Tag	Key	required	string
+AWS::S3::Bucket	Tag	Value	required	string
+AWS::S3::Bucket	TagFilter	Key	required	string
+AWS::S3::Bucket	TagFilter	Value	required	string
+AWS::S3::Bucket	Tiering	AccessTier	required	enum(ARCHIVE_ACCESS,DEEP_ARCHIVE_ACCESS)
+AWS::S3::Bucket	Tiering	Days	required	integer
+AWS::S3::Bucket	TopicConfiguration	Event	required	string
+AWS::S3::Bucket	TopicConfiguration	Filter		NotificationFilter
+AWS::S3::Bucket	TopicConfiguration	Topic	required	string
+AWS::S3::Bucket	Transition	StorageClass	required	enum(DEEP_ARCHIVE,GLACIER,Glacier,GLACIER_IR,INTELLIGENT_TIERING,ONEZONE_IA…)
+AWS::S3::Bucket	Transition	TransitionDate		iso8601UTC
+AWS::S3::Bucket	Transition	TransitionInDays		integer
+AWS::S3::Bucket	VersioningConfiguration	Status	required	enum(Enabled,Suspended)
+AWS::S3::Bucket	WebsiteConfiguration	ErrorDocument		string
+AWS::S3::Bucket	WebsiteConfiguration	IndexDocument		string
+AWS::S3::Bucket	WebsiteConfiguration	RedirectAllRequestsTo		RedirectAllRequestsTo
+AWS::S3::Bucket	WebsiteConfiguration	RoutingRules		array<RoutingRule>
+AWS::SNS::Topic	LoggingConfig	FailureFeedbackRoleArn		string
+AWS::SNS::Topic	LoggingConfig	Protocol	required	enum(http/s,sqs,lambda,firehose,application)
+AWS::SNS::Topic	LoggingConfig	SuccessFeedbackRoleArn		string
+AWS::SNS::Topic	LoggingConfig	SuccessFeedbackSampleRate		string
+AWS::SNS::Topic	Subscription	Endpoint	required	string
+AWS::SNS::Topic	Subscription	Protocol	required	string
+AWS::SNS::Topic	Tag	Key	required	string
+AWS::SNS::Topic	Tag	Value	required	string
+AWS::SQS::Queue	Tag	Key	required	string
+AWS::SQS::Queue	Tag	Value	required	string

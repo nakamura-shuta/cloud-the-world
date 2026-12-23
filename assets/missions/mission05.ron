@@ -1,0 +1,43 @@
+// ミッション05: オートスケール。波状の需要に自動増減で追従する（ラグも体験する）
+Mission(
+    id: "m05_wave_rider",
+    title: "需要が波打つ配信サイト",
+    brief: "ライブ配信サイトの案件です。放送のたびにアクセスが増え、終了すると減ります。台数を固定したままでは、ピーク時に不足するか閑散時に余剰が出ます。需要に応じて台数が増減する構成を検討してください。",
+    duration_min: 720,
+    start_min: 480,  // 8:00開始 → 20:00終了（放送は昼夜3回）
+    seed: 31,
+    // カタログの料金は東京の実額なので、既定リージョンも東京にする（docs/07 §10）。
+    // 同一リージョン＝距離0・料金係数1.0 なのでシムの数値は変わらない
+    regions: ["ap-northeast-1"],
+    // 旧 `requires_db: true` は `clear.require_db_path` へ移した（docs/49 §4・2026-08-14）
+    demand: [
+        DemandPoint(t_min: 0, rps: 60.0),
+        DemandPoint(t_min: 120, rps: 300.0),   // 第1波
+        DemandPoint(t_min: 240, rps: 60.0),
+        DemandPoint(t_min: 360, rps: 300.0),   // 第2波
+        DemandPoint(t_min: 480, rps: 60.0),
+        DemandPoint(t_min: 600, rps: 300.0),   // 第3波
+        DemandPoint(t_min: 719, rps: 60.0),
+    ],
+    // 初期構成: ALB + EC2(t3.micro) + RDS。波が来ると1台では溺れる
+    // 想定解: Auto Scaling（またはFargate）を1つ置く（変更1回）→ 波に合わせて増減
+    initial: InitialGraph(
+        nodes: [
+            ServiceRef(service: "alb", variant: "default"),
+            ServiceRef(service: "ec2", variant: "t3.micro"),
+            ServiceRef(service: "rds", variant: "db.t3.small"),
+        ],
+        edges: [(0, 1), (1, 2)],
+    ),
+    placeable: ["asg", "fargate", "ec2"],
+    clear: ClearConditions(
+        budget_usd: 52.0,  // **暫定**（2026-07-30）: 実測 $11.3〜$20.4 に対し約2.5倍の余裕。シムの値が変わるたび予算を触らずに済むよう広く取ってある。予算を制約として機能させる調整は「ミッションバランス調整」タスクで行う（docs/14）
+        p95_ms: 250.0,
+        availability_pct: 99.0,
+        // ⚠️ **DB を経由する処理を求める依頼である**（docs/49 §4 案A）。
+        // ⚠️ **オートスケールで増えた部隊も DB へ繋ぐ**ことが要る——**繋がない台が
+        // 混じっていると、そのぶんは DB を素通りして成功してしまう**
+        require_db_path: true,
+    ),
+    par_changes: 1,
+)

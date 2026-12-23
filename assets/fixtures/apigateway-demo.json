@@ -1,0 +1,92 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "API Gateway (HTTP API) -> Lambda を2通りの書き方で含むデモ。docs/54 §3.1 の実機確認用。",
+  "Resources": {
+    "OrdersApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "orders-api",
+        "ProtocolType": "HTTP",
+        "Description": "普通の書き方: Route -> Integration -> Lambda"
+      }
+    },
+    "OrdersFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128
+      }
+    },
+    "OrdersIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": { "Ref": "OrdersApi" },
+        "IntegrationType": "AWS_PROXY",
+        "PayloadFormatVersion": "2.0",
+        "IntegrationUri": { "Fn::GetAtt": ["OrdersFunction", "Arn"] }
+      }
+    },
+    "OrdersRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": { "Ref": "OrdersApi" },
+        "RouteKey": "GET /orders",
+        "Target": { "Fn::Sub": "integrations/${OrdersIntegration}" }
+      }
+    },
+    "OrdersStage": {
+      "Type": "AWS::ApiGatewayV2::Stage",
+      "Properties": {
+        "ApiId": { "Ref": "OrdersApi" },
+        "StageName": "$default",
+        "AutoDeploy": true,
+        "DefaultRouteSettings": {
+          "ThrottlingRateLimit": 200,
+          "ThrottlingBurstLimit": 100
+        }
+      }
+    },
+
+    "QuickApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "quick-api",
+        "ProtocolType": "HTTP",
+        "Description": "クイック作成: Route も Integration も無く、Target が関数を直接指す",
+        "RouteKey": "POST /ping",
+        "Target": { "Fn::GetAtt": ["PingFunction", "Arn"] }
+      }
+    },
+    "PingFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128
+      }
+    },
+
+    "SocketApi": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "socket-api",
+        "ProtocolType": "WEBSOCKET",
+        "Description": "variant が websocket になる（線は引かない）",
+        "RouteSelectionExpression": "$request.body.action"
+      }
+    },
+
+    "OrphanIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": { "Ref": "OrdersApi" },
+        "IntegrationType": "AWS_PROXY",
+        "IntegrationUri": { "Fn::GetAtt": ["OrphanFunction", "Arn"] },
+        "Description": "どの Route からも指されていない。線が引かれないのが正しい（docs/54 §9.1）"
+      }
+    },
+    "OrphanFunction": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "MemorySize": 128
+      }
+    }
+  }
+}

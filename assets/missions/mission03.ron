@@ -1,0 +1,38 @@
+// ミッション03: 静的サイト配信。CDNのキャッシュヒット率でオリジン負荷を制御する
+Mission(
+    id: "m03_static_burst",
+    title: "アクセスが急増した写真サイト",
+    brief: "写真ギャラリーサイトが SNS で拡散し、アクセスが急増しています。配信元の S3 に負荷が集中しています。CloudFront（利用者に近い拠点で応答を再利用する CDN）のキャッシュを活用し、S3 への負荷を下げてください。",
+    duration_min: 480,
+    start_min: 600,  // 10:00開始 → 18:00終了（昼のバズ）
+    seed: 11,
+    // カタログの料金は東京の実額なので、既定リージョンも東京にする（docs/07 §10）。
+    // 同一リージョン＝距離0・料金係数1.0 なのでシムの数値は変わらない
+    regions: ["ap-northeast-1"],
+    // 旧 `requires_db: false` は消した（docs/49 §4・2026-08-14）——
+    // **物理は盤面が決める**ので、宣言しないことが既定である
+    demand: [
+        DemandPoint(t_min: 0, rps: 400.0),
+        DemandPoint(t_min: 240, rps: 2400.0),  // バズのピーク
+        DemandPoint(t_min: 360, rps: 2400.0),
+        DemandPoint(t_min: 479, rps: 400.0),
+    ],
+    // 初期構成: CloudFront(basic, hit 60%) + S3。ピーク時のミス960rps > S3容量800rps
+    // 想定解: CFを tuned(hit 85%) へ変更（変更1回）→ ミス360rpsで捌ける
+    initial: InitialGraph(
+        nodes: [
+            ServiceRef(service: "cloudfront", variant: "basic"),
+            ServiceRef(service: "s3", variant: "standard"),
+        ],
+        edges: [(0, 1)],
+    ),
+    placeable: [],
+    // CloudFrontの追加・撤去は不可だが、ヒット率チューニング（basic→tuned）は可
+    editable_variants: ["cloudfront"],
+    clear: ClearConditions(
+        budget_usd: 1500.0,  // **暫定**（2026-07-30）: 実測 $603（CloudFrontの転送料が支配的） に対し約2.5倍の余裕。シムの値が変わるたび予算を触らずに済むよう広く取ってある。予算を制約として機能させる調整は「ミッションバランス調整」タスクで行う（docs/14）
+        p95_ms: 100.0,
+        availability_pct: 99.0,
+    ),
+    par_changes: 1,
+)

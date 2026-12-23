@@ -1,0 +1,23 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/18 §3.5: 数値の保持。保証するのは「意味上の一致」で、字面の一致ではない",
+  "Resources": {
+    "Queue": {
+      "Type": "AWS::SQS::Queue",
+      "Properties": {
+        "QueueName": "numbers",
+        "MessageRetentionPeriod": 345600,
+        "UnknownTrailingZero": 1.50,
+        "UnknownNegativeZero": -0,
+        "UnknownExponent": 1e3,
+        "UnknownBigInteger": 123456789012345678901234567890,
+        "UnknownBinaryUnfriendly": 0.1,
+        "UnknownNumericLookingString": "60",
+        "UnknownNested": {
+          "list": [1, 2.0, -3.5, 1E-7],
+          "map": { "zero": 0, "negative": -1 }
+        }
+      }
+    }
+  }
+}

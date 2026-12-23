@@ -1,0 +1,26 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/43 段3の実機確認用（B: 読めない）: MaxSize も DesiredCapacity も参照式。範囲はカタログ既定へ戻り、開始台数も下限になる。どの行も「正本」と言ってはいけない",
+  "Parameters": {
+    "MaxParam": {
+      "Type": "Number",
+      "Default": 17,
+      "Description": "MaxSize を参照式にするためだけのパラメータ"
+    },
+    "DesiredParam": {
+      "Type": "Number",
+      "Default": 9,
+      "Description": "DesiredCapacity を参照式にするためだけのパラメータ"
+    }
+  },
+  "Resources": {
+    "Fleet": {
+      "Type": "AWS::AutoScaling::AutoScalingGroup",
+      "Properties": {
+        "MinSize": "5",
+        "MaxSize": { "Ref": "MaxParam" },
+        "DesiredCapacity": { "Ref": "DesiredParam" }
+      }
+    }
+  }
+}

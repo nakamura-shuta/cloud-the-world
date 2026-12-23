@@ -1,0 +1,223 @@
+{
+ "AWSTemplateFormatVersion": "2010-09-09",
+ "Description": "docs/70 段A: M1 と同じ形——ALB（internet-facing・Listener・空の TargetGroup）・EC2 2台（t3.micro・SSM 参照）・RDS（MySQL・db.t3.small）",
+ "Resources": {
+  "Vpc": {
+   "Type": "AWS::EC2::VPC",
+   "Properties": {
+    "CidrBlock": "10.0.0.0/16",
+    "EnableDnsSupport": true,
+    "EnableDnsHostnames": true
+   }
+  },
+  "SubnetA": {
+   "Type": "AWS::EC2::Subnet",
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    },
+    "CidrBlock": "10.0.1.0/24",
+    "AvailabilityZone": {
+     "Fn::Select": [
+      0,
+      {
+       "Fn::GetAZs": ""
+      }
+     ]
+    }
+   }
+  },
+  "SubnetB": {
+   "Type": "AWS::EC2::Subnet",
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    },
+    "CidrBlock": "10.0.2.0/24",
+    "AvailabilityZone": {
+     "Fn::Select": [
+      1,
+      {
+       "Fn::GetAZs": ""
+      }
+     ]
+    }
+   }
+  },
+  "Igw": {
+   "Type": "AWS::EC2::InternetGateway"
+  },
+  "IgwAttach": {
+   "Type": "AWS::EC2::VPCGatewayAttachment",
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    },
+    "InternetGatewayId": {
+     "Ref": "Igw"
+    }
+   }
+  },
+  "PublicRt": {
+   "Type": "AWS::EC2::RouteTable",
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    }
+   }
+  },
+  "DefaultRoute": {
+   "Type": "AWS::EC2::Route",
+   "DependsOn": "IgwAttach",
+   "Properties": {
+    "RouteTableId": {
+     "Ref": "PublicRt"
+    },
+    "DestinationCidrBlock": "0.0.0.0/0",
+    "GatewayId": {
+     "Ref": "Igw"
+    }
+   }
+  },
+  "RtA": {
+   "Type": "AWS::EC2::SubnetRouteTableAssociation",
+   "Properties": {
+    "SubnetId": {
+     "Ref": "SubnetA"
+    },
+    "RouteTableId": {
+     "Ref": "PublicRt"
+    }
+   }
+  },
+  "RtB": {
+   "Type": "AWS::EC2::SubnetRouteTableAssociation",
+   "Properties": {
+    "SubnetId": {
+     "Ref": "SubnetB"
+    },
+    "RouteTableId": {
+     "Ref": "PublicRt"
+    }
+   }
+  },
+  "AlbSg": {
+   "Type": "AWS::EC2::SecurityGroup",
+   "Properties": {
+    "GroupDescription": "docs70 spike alb",
+    "VpcId": {
+     "Ref": "Vpc"
+    },
+    "SecurityGroupIngress": [
+     {
+      "IpProtocol": "tcp",
+      "FromPort": 80,
+      "ToPort": 80,
+      "CidrIp": "0.0.0.0/0"
+     }
+    ]
+   }
+  },
+  "Alb": {
+   "Type": "AWS::ElasticLoadBalancingV2::LoadBalancer",
+   "DependsOn": "IgwAttach",
+   "Properties": {
+    "Scheme": "internet-facing",
+    "Type": "application",
+    "Subnets": [
+     {
+      "Ref": "SubnetA"
+     },
+     {
+      "Ref": "SubnetB"
+     }
+    ],
+    "SecurityGroups": [
+     {
+      "Ref": "AlbSg"
+     }
+    ]
+   }
+  },
+  "Tg": {
+   "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+   "Properties": {
+    "VpcId": {
+     "Ref": "Vpc"
+    },
+    "Protocol": "HTTP",
+    "Port": 80,
+    "TargetType": "instance"
+   }
+  },
+  "Listener": {
+   "Type": "AWS::ElasticLoadBalancingV2::Listener",
+   "Properties": {
+    "LoadBalancerArn": {
+     "Ref": "Alb"
+    },
+    "Protocol": "HTTP",
+    "Port": 80,
+    "DefaultActions": [
+     {
+      "Type": "forward",
+      "TargetGroupArn": {
+       "Ref": "Tg"
+      }
+     }
+    ]
+   }
+  },
+  "Instance2": {
+   "Type": "AWS::EC2::Instance",
+   "Properties": {
+    "ImageId": "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}",
+    "InstanceType": "t3.micro",
+    "SubnetId": {
+     "Ref": "SubnetA"
+    }
+   }
+  },
+  "Instance3": {
+   "Type": "AWS::EC2::Instance",
+   "Properties": {
+    "ImageId": "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64}}",
+    "InstanceType": "t3.micro",
+    "SubnetId": {
+     "Ref": "SubnetB"
+    }
+   }
+  },
+  "DbSubnets": {
+   "Type": "AWS::RDS::DBSubnetGroup",
+   "Properties": {
+    "DBSubnetGroupDescription": "docs70 spike",
+    "SubnetIds": [
+     {
+      "Ref": "SubnetA"
+     },
+     {
+      "Ref": "SubnetB"
+     }
+    ]
+   }
+  },
+  "Db": {
+   "Type": "AWS::RDS::DBInstance",
+   "DeletionPolicy": "Delete",
+   "UpdateReplacePolicy": "Delete",
+   "Properties": {
+    "Engine": "mysql",
+    "DBInstanceClass": "db.t3.small",
+    "AllocatedStorage": "20",
+    "MasterUsername": "admin",
+    "ManageMasterUserPassword": true,
+    "DBSubnetGroupName": {
+     "Ref": "DbSubnets"
+    },
+    "PubliclyAccessible": false,
+    "DeleteAutomatedBackups": true
+   }
+  }
+ }
+}

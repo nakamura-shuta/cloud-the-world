@@ -1,0 +1,70 @@
+// サンドボックス（自由建設）のシナリオ定義。
+//
+// **ミッションと同じ Mission 型**を使う（docs/06 §7: Mission = Scenario + クリア条件）。
+// 違いは「制約をすべて外してある」ことだけ:
+//   - placeable / editable_variants に**全サービス**を列挙 → 何でも置けて何でも設定変更できる
+//   - clear は事実上無条件（判定は出るが失敗しない）／★は記録しない（save.rs 側で除外）
+//   - regions に3リージョンすべて → 需要の発生元と配置先を画面から選んで距離・料金係数を試せる
+//
+// 目的は**実装したものを触って確かめること**。ミッションは固定構成なので、
+// 「メモリ軸を細くしたらどう詰まるか」「CloudFrontをバージニアに置いたら距離がどう出るか」を
+// 遊んで確かめる場が無かった。ミッション量産（Dα1）の前段としても要る。
+//
+// 需要カーブはひとまず固定（1日の山が2つ）。カーブエディタは docs/05 §6.7 の構想。
+(
+    id: "sandbox",
+    title: "サンドボックス",
+    // ⚠️ **左パネルに出る**（docs/50 §4.2 判断12）ので、口語にしない（§4.2.1）
+    brief: "達成条件なし・★なし",
+    chapter: 0,
+    order: 0,
+    // 配線は**利用者の手だけ**（docs/47・2026-08-14）——置いても線は1本も張られない。
+    // 旧 `wiring: Auto` / `Manual` の切替はここから消えた（`Wiring` 列挙ごと消した）
+    duration_min: 1440,
+    start_min: 0,
+    seed: 42,
+    // 3リージョンすべて。先頭が既定＝需要の発生元の初期値
+    regions: ["ap-northeast-1", "us-east-1", "eu-central-1"],
+    // 旧 `requires_db: false` は消した（docs/49・2026-08-14）。
+    // ⚠️ **ここが `false` だったせいで、RDS も ElastiCache も置けるのに一度も動かなかった**
+    // （docs/49 §1）——**実機確認のたびに一時的に `true` へ書き換える必要があった**。
+    // ⚠️ **いまは繋いだものが動く**ので、サンドボックスで DB もキャッシュも確かめられる。
+    // ⚠️ **`clear.require_db_path` は足さない**——サンドボックスは失敗させない場である
+    // 朝と夜に山が来る一日（極端でない標準的な形）
+    demand: [
+        (t_min: 0, rps: 20.0),
+        (t_min: 360, rps: 40.0),
+        (t_min: 540, rps: 220.0),
+        (t_min: 720, rps: 140.0),
+        (t_min: 1140, rps: 300.0),
+        (t_min: 1320, rps: 90.0),
+        (t_min: 1440, rps: 30.0),
+    ],
+    // **何も置かない**（2026-08-05）。以前は ALB + EC2 + RDS の足場を置いていたが、
+    // `initial` のノードは**盤面にしか作られず正本を持たない**——`setup_city` は
+    // `to_graph()` でグラフだけ組み、`IaCDocument` も `NodeBindings` も作らない。
+    // その結果、**最初からある建物だけ編集できず、CFn書き出しにも1つも載らない**
+    // （パレットで置いた建物は docs/20 の `place` を通るので両方できる）。
+    //
+    // 空にすれば**盤面の建物はすべてパレット由来**になり、正本の有無が揃う。
+    // 足場そのものはパレットから数クリックで作れるので、失うものは小さい。
+    initial: (
+        nodes: [],
+        edges: [],
+    ),
+    // **全サービスを自由に**（カタログに足したサービスはここにも足す）
+    placeable: [
+        "alb", "ec2", "asg", "fargate", "lambda", "sqs", "s3", "cloudfront", "rds", "elasticache",
+        "dynamodb", "apigateway", "eventbridge", "sns", "bedrock", "cloudwatch"
+    ],
+    editable_variants: ["alb", "ec2", "asg", "fargate", "lambda", "sqs", "s3", "cloudfront", "rds", "elasticache",
+        "dynamodb", "apigateway", "eventbridge", "sns", "bedrock", "cloudwatch"],
+    // 事実上無条件。サンドボックスでは失敗させたくないが、
+    // 判定の数字自体は出したい（可用性・P95・コストを読む練習になる）
+    clear: ClearConditions(
+        budget_usd: 1000000.0,
+        p95_ms: 1000000.0,
+        availability_pct: 0.0,
+    ),
+    par_changes: 9999,
+)

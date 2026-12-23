@@ -1,0 +1,65 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/68 段1 論点4 の実測用。Alarm の状態変化を EventBridge 規則で受け、Lambda を呼ぶ。",
+  "Resources": {
+    "HighErrors": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "high-errors",
+        "Namespace": "AWS/Lambda",
+        "MetricName": "Errors",
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "OnAlarm": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "on-high-errors",
+        "State": "ENABLED",
+        "EventPattern": {
+          "source": ["aws.cloudwatch"],
+          "detail-type": ["CloudWatch Alarm State Change"],
+          "resources": [{ "Fn::GetAtt": ["HighErrors", "Arn"] }]
+        },
+        "Targets": [
+          {
+            "Id": "responder",
+            "Arn": { "Fn::GetAtt": ["Responder", "Arn"] }
+          }
+        ]
+      }
+    },
+    "Responder": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "alarm-responder",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 128,
+        "Timeout": 3,
+        "Role": { "Fn::GetAtt": ["ResponderRole", "Arn"] },
+        "Code": { "ZipFile": "def handler(e, c):\n    return None\n" }
+      }
+    },
+    "ResponderRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "lambda.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,164 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "docs/68 の遊ぶ用。取り込んで走らせるだけで鳴り、Responder が処理する。入口（API Gateway）→ Worker の鎖が正本に書いてあるので、需要が Worker まで届く。Worker は予約同時実行が 0 なので、最初の tick から全部弾かれる（ConcurrencyThrottled）。それを Watcher が見張り、OnAlarm が Responder を呼ぶ。MetricName を Overloaded に変えると『容量を超えたら鳴る』話になるが、サンドボックスの需要は t=0 で 20rps なので、需要グラフをクリックして時間スキップが要る。選べるのは GateClosed / ConcurrencyThrottled / TimedOut / Overloaded / QueuePiling の5つ。",
+  "Resources": {
+    "Worker": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "demo-worker",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 128,
+        "Timeout": 3,
+        "ReservedConcurrentExecutions": 0,
+        "Role": {
+          "Fn::GetAtt": [
+            "WorkerRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "def handler(e, c):\n    return None\n"
+        }
+      }
+    },
+    "WorkerRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    },
+    "Watcher": {
+      "Type": "AWS::CloudWatch::Alarm",
+      "Properties": {
+        "AlarmName": "demo-throttled",
+        "AlarmDescription": "枠で弾かれている関数があるかを見張る",
+        "Namespace": "CloudTheWorld/Board",
+        "MetricName": "ConcurrencyThrottled",
+        "Statistic": "Sum",
+        "Period": 60,
+        "EvaluationPeriods": 1,
+        "Threshold": 1,
+        "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+        "TreatMissingData": "notBreaching"
+      }
+    },
+    "OnAlarm": {
+      "Type": "AWS::Events::Rule",
+      "Properties": {
+        "Name": "demo-on-throttled",
+        "State": "ENABLED",
+        "EventPattern": {
+          "source": [
+            "aws.cloudwatch"
+          ],
+          "detail-type": [
+            "CloudWatch Alarm State Change"
+          ],
+          "resources": [
+            {
+              "Fn::GetAtt": [
+                "Watcher",
+                "Arn"
+              ]
+            }
+          ]
+        },
+        "Targets": [
+          {
+            "Id": "responder",
+            "Arn": {
+              "Fn::GetAtt": [
+                "Responder",
+                "Arn"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Responder": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "FunctionName": "demo-responder",
+        "Runtime": "python3.12",
+        "Handler": "index.handler",
+        "MemorySize": 128,
+        "Timeout": 3,
+        "Role": {
+          "Fn::GetAtt": [
+            "ResponderRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "ZipFile": "def handler(e, c):\n    return None\n"
+        }
+      }
+    },
+    "ResponderRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        }
+      }
+    },
+    "Entrance": {
+      "Type": "AWS::ApiGatewayV2::Api",
+      "Properties": {
+        "Name": "demo-entrance",
+        "ProtocolType": "HTTP",
+        "Description": "入口。Route -> Integration -> Worker で繋がる"
+      }
+    },
+    "EntranceIntegration": {
+      "Type": "AWS::ApiGatewayV2::Integration",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Entrance"
+        },
+        "IntegrationType": "AWS_PROXY",
+        "PayloadFormatVersion": "2.0",
+        "IntegrationUri": {
+          "Fn::GetAtt": [
+            "Worker",
+            "Arn"
+          ]
+        }
+      }
+    },
+    "EntranceRoute": {
+      "Type": "AWS::ApiGatewayV2::Route",
+      "Properties": {
+        "ApiId": {
+          "Ref": "Entrance"
+        },
+        "RouteKey": "GET /work",
+        "Target": {
+          "Fn::Sub": "integrations/${EntranceIntegration}"
+        }
+      }
+    }
+  }
+}
