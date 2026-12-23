@@ -210,7 +210,7 @@ impl Plugin for PlayPlugin {
             .init_resource::<placement::SelectedNode>()
             .init_resource::<placement::DragState>()
             .init_resource::<placement::GhostAim>()
-            .init_resource::<placement::RefusedCell>()
+            .init_resource::<placement::DropForecast>()
             .init_resource::<input::wiring::LinkDrag>()
             .init_resource::<input::wiring::SelectedEdge>()
             .init_resource::<SandboxSetup>()
@@ -317,6 +317,9 @@ impl Plugin for PlayPlugin {
                     rendering::board_view::draw_crossing_labels.after(ui::hud::ui),
                     // 囲いの名前（docs/28 §2.1）。同じ理由で `hud` の後
                     rendering::enclosures::draw_enclosure_labels.after(ui::hud::ui),
+                    // 離す前の理由（docs/72 順2）。枠の名前より後——重なったら、いま要る字を上に
+                    rendering::drop_label::draw_drop_label
+                        .after(rendering::enclosures::draw_enclosure_labels),
                     // 帯の窓（docs/36 §3.1）。`hud` が開閉を扱った後に描く。名前の窓が先
                     placement::answer_name_place.after(ui::hud::ui),
                     // 配置と移動で1本——窓が1つなので読み手も1つ（2本だと片方が相手の窓を閉じる）
@@ -384,12 +387,16 @@ impl Plugin for PlayPlugin {
                             .before(placement::place_or_remove)
                             .before(placement::select_during_run),
                         input::wiring::prune_selected_edge,
+                        // パネルの上で離された掴みを片付ける。egui の判定を付けない——付けると同じ穴が開く
+                        placement::drop_lost_grab
+                            .after(placement::drag_and_select)
+                            .before(rendering::board_view::project),
                         // 欄に字を打っている間は走らない——BackSpace で選んだ線が切れる（docs/71 R3-3）
                         input::wiring::cut_selected_edge.run_if(
                             not(egui_wants_any_keyboard_input)
                                 .and_then(not(rendering::board_view::is_overview)),
                         ),
-                        input::wiring::draw_wiring_overlay,
+                        input::wiring::draw_wiring_overlay.after(rendering::board_view::project),
                     ),
                     // eguiのパネル/ボタン操作中のクリックをグリッドへ通さない
                     placement::drag_and_select.run_if(
@@ -412,6 +419,8 @@ impl Plugin for PlayPlugin {
                     rendering::board_view::project
                         .after(placement::place_or_remove)
                         .after(placement::select_during_run)
+                        // 運んでいる位置も同じフレームに写す（docs/72 順1）——遅れると建物がカーソルを追いかける
+                        .after(placement::drag_and_select)
                         .before(rendering::buildings::refresh_node_appearance)
                         .before(rendering::buildings::sync_node_sprites)
                         .before(rendering::buildings::sync_gate_sprites),
@@ -458,7 +467,8 @@ impl Plugin for PlayPlugin {
                     rendering::ground::day_night_tint,
                     // 流れと負荷の描画（Bevyのシステムタプルは20要素までなので束ねる）
                     (
-                        rendering::traffic::rebuild_edges,
+                        // 射影の後——先に走ると、運んでいる建物より線が1フレーム遅れる
+                        rendering::traffic::rebuild_edges.after(rendering::board_view::project),
                         rendering::traffic::update_queue_bars,
                         rendering::traffic::move_dots,
                         rendering::traffic::tint_nodes_by_load.run_if(in_state(Phase::Run)),
@@ -466,8 +476,10 @@ impl Plugin for PlayPlugin {
                         rendering::traffic::light_edges_by_flow.run_if(in_state(Phase::Run)),
                         rendering::traffic::draw_bottleneck_marks.run_if(in_state(Phase::Run)),
                         // 囲いの枠（docs/28 §2.1）。`Phase::Run` にしない——囲いは動いていなくても在る。
-                        // 赤い縁取りの判定は描く前に（docs/39 §4 の C）
-                        placement::watch_refused_cell
+                        // 予告は、このフレームの狙いと映し方を読んでから、描く前に出す（docs/72 順2）
+                        placement::forecast_drop
+                            .after(placement::update_ghost)
+                            .after(rendering::board_view::project)
                             .before(rendering::enclosures::draw_enclosures),
                         rendering::enclosures::draw_enclosures,
                         // 確認が失効したら閉じて戻す（docs/28 §4.2.2）。フェーズや窓の条件を付けない
@@ -590,9 +602,9 @@ pub struct BoardViewReset<'w> {
     pub view: ResMut<'w, rendering::board_view::BoardView>,
     /// リージョンごとのカメラ位置——前の盤面の座標
     pub cameras: ResMut<'w, rendering::board_view::CameraByRegion>,
-    /// ゴーストの狙い先と、断ったマスの札——掴みかけのまま入場する
+    /// ゴーストの狙い先と、離す前の予告——掴みかけのまま入場する
     pub ghost: ResMut<'w, placement::GhostAim>,
-    pub refused: ResMut<'w, placement::RefusedCell>,
+    pub forecast: ResMut<'w, placement::DropForecast>,
     /// 置き先に選んだ Subnet——前の盤面の `LogicalId`
     pub picked: ResMut<'w, placement::PickedSubnets>,
     /// パレットの絞り込みと、詳細の広さ——打った字が残る
@@ -605,7 +617,7 @@ impl BoardViewReset<'_> {
         *self.view = rendering::board_view::BoardView::default();
         *self.cameras = rendering::board_view::CameraByRegion::default();
         *self.ghost = placement::GhostAim::default();
-        *self.refused = placement::RefusedCell::default();
+        *self.forecast = placement::DropForecast::default();
         *self.picked = placement::PickedSubnets::default();
         *self.palette = ui::hud::PaletteUi::default();
         *self.detail = ui::hud::DetailScopeUi::default();

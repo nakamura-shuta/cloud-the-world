@@ -35,13 +35,69 @@ pub struct SelectedNode(pub Option<NodeId>);
 #[derive(Resource, Default)]
 pub struct DragState(pub Option<DragInfo>);
 
-/// いま指しているマスが断られるか（docs/39 §4 の C）。文言は落とした後にしか出ないので、
-/// 押す前に分かるようにする。
+/// いま離したら（押したら）どうなるか（docs/72 順2）。予告と確定が同じ答えを読む。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Verdict {
+    /// 元の場所。何も起きない
+    Home,
+    /// そのまま決まる。`note` は、決まるけれど知っておくこと
+    Allowed { note: Option<String> },
+    /// 窓で訊いてから決まる
+    Asks(&'static str),
+    /// 何も起きない。理由つき
+    Refused(String),
+}
+
+/// 予告1つ。`at` は見ているマスで、`None` は盤面の外
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Forecast {
+    pub at: Option<(i32, i32)>,
+    pub verdict: Verdict,
+}
+
+/// いま出している予告（docs/72 順2）。書くのは [`forecast_drop`] だけ。
 ///
-/// 判定は本番と同じ1本（`refuses_overlap` / `placing_clash`）——別に引くと、赤いのに置ける／
-/// 赤くないのに断られるが起きる。1マスぶんしか見ない（全マス走査の docs/39 §4 の B は見送り）。
+/// 見るのは指している1マスだけ（全マス走査の docs/39 §4 の B は見送り）。
 #[derive(Resource, Default)]
-pub struct RefusedCell(pub Option<((i32, i32), String)>);
+pub struct DropForecast {
+    pub now: Option<Forecast>,
+    /// どこを指して出した答えか。同じなら判定し直さない。
+    ///
+    /// 盤面と設計の変化は変更検知で見る。映している地域は入れない——切り替えると、掴みも選択も落ちる
+    /// （`board_view::drop_selection_on_change`）ので、予告ごと消える。
+    aim: Option<Aim>,
+}
+
+impl DropForecast {
+    /// 断られるか。描く側はこれで「置ける顔」をやめる
+    pub fn is_refused(&self) -> bool {
+        matches!(&self.now, Some(f) if matches!(f.verdict, Verdict::Refused(_)))
+    }
+}
+
+/// 狙い
+#[derive(Debug, Clone, PartialEq)]
+enum Aim {
+    /// 運んでいる
+    Carry {
+        id: NodeId,
+        hover: Option<(i32, i32)>,
+    },
+    /// これから置く
+    Place { service: ServiceRef, at: (i32, i32) },
+}
+
+/// 盤面の外（窓の外・パネルの上を含む）で離した
+const OFF_THE_BOARD: &str = "盤面の外には置けません（離すと元の場所へ戻ります）";
+/// `GLOBAL` 帯は映す場所で、置く場所ではない（docs/28 §1.8）
+const NOT_ON_THE_STRIP: &str = "GLOBAL の帯には置けません（Global のサービスだけが並びます）";
+/// 帯の並びは射影が決める。地面へ運べたように見せても、離すと帯へ戻る
+const STAYS_ON_THE_STRIP: &str =
+    "Global のサービスは GLOBAL の帯に並びます（地面へは動かせません）";
+const TAKEN: &str = "そこには別の建物があります";
+const ASKS_TO_MOVE: &str = "離すと、Subnet を移すか確認します";
+const ASKS_FOR_SUBNETS: &str = "離すと、入れる Subnet を選びます";
+const ASKS_WHERE_TO_PLACE: &str = "置くときに、入れる Subnet を選びます";
 
 /// ゴーストが出ているマス（docs/36 段2）。画面の一時状態で、正本にも盤面にも影響しない。
 ///
@@ -54,6 +110,10 @@ pub struct DragInfo {
     pub id: NodeId,
     pub from_cell: (i32, i32),
     pub press_world: Vec2,
+    /// 押したときに見えていた、建物の足元
+    pub foot: Vec2,
+    /// いまのカーソル。画面の外へ出ている間は最後の位置
+    pub pointer: Vec2,
     pub dragging: bool,
     /// いま指しているマス（docs/28 §4.2.2）。落とし先の枠を光らせるために描画側が読む
     /// ——光らせないと、どの Subnet に入るのかが落とすまで分からない。
@@ -62,6 +122,33 @@ pub struct DragInfo {
 
 /// ドラッグ開始とみなすカーソル移動量（ワールド座標）
 const DRAG_THRESHOLD: f32 = 6.0;
+
+/// 運んでいる建物をふだんより浮かせる高さ。置いてある建物と見分けるため
+/// （半透明と色は使えない・`rendering::buildings::UnconnectedBadge` の理由）。
+const CARRY_LIFT: f32 = crate::play::design::city::TILE_H * 0.25;
+
+impl DragInfo {
+    /// カーソルを追う（docs/72 順1）。`None` は窓の外。
+    ///
+    /// 指すのは足元のマスで、カーソルの下のマスではない——屋根を掴むと、カーソルは足元とは別の
+    /// マスを指す。見えている場所・予告・置かれるマスを、ここで1つに揃える。
+    fn follow(&mut self, pointer: Option<Vec2>) {
+        if let Some(w) = pointer {
+            self.pointer = w;
+        }
+        self.hover = pointer.and_then(|w| world_to_cell(self.foot + w - self.press_world));
+    }
+}
+
+impl DragState {
+    /// 運んでいる建物と、置き場所からのずれ（docs/72 順1）。押しただけでは出さない
+    /// ——クリックのたびに建物が跳ねる。
+    pub fn carried(&self) -> Option<(NodeId, Vec2)> {
+        let info = self.0.as_ref().filter(|d| d.dragging)?;
+        let by = info.pointer - info.press_world + Vec2::Y * CARRY_LIFT;
+        Some((info.id, by))
+    }
+}
 
 /// 正本を作る操作と、その結果の報せ（docs/24 §4）。
 ///
@@ -141,41 +228,63 @@ pub fn select_kind(
     }
 }
 
-/// ドラッグを離したときの落とし先（純関数）。
+/// 運んでいる建物を、いま指している所で離したらどうなるか（docs/72 順2）。
 ///
-/// 1. 空きマスへスナップする（元のマスは自分が居るので空き扱い）
-/// 2. 建てられないマスへは落とせない——`GLOBAL` 帯（`is_buildable` が偽）。帯は
-///    「どの地面にも属さないものを映す」場所で、置く場所ではない
-/// 3. どれにも当たらなければ元のマスへ戻す
+/// 予告（[`forecast_drop`]）と確定（[`drag_and_select`]）の両方がここを通る——別々に書くと、
+/// 赤いのに置ける・何も出ていないのに断られる、が起きる。
 ///
-/// 「置く」と「動かす」で同じ判定を通すことが契約。片方だけ直すと、クリックでは置けないのに
-/// ドラッグでは置ける（盤面の外の座標が保存される）食い違いに戻る。
-fn drop_target(
+/// 一緒に返すのは落ちた先の Subnet。動かす「前」の枠から決める（docs/28 §4.2.2）——動かした後に
+/// 引くと、掴んだ建物の枠が付いてきて「自分の Subnet の中」になり、確認が出ない。
+///
+/// 理由は、行き先に依らないものから順に見る——幾何（枠が重なる）を先に見ると、そもそも動かせない
+/// ものの説明が行き先によって変わる。操作の規則は `subnet_move::decide` の答えを写すだけ。
+fn judge_move(
     city: &CityGraph,
     proj: &crate::play::rendering::board_view::BoardProjection,
-    from_cell: (i32, i32),
-    at: Option<(i32, i32)>,
-) -> (i32, i32) {
-    at.filter(|c| crate::play::design::city::is_buildable(*c))
-        .filter(|c| proj.node_at(city, *c).is_none() || *c == from_cell)
-        .unwrap_or(from_cell)
-}
-
-/// この落とし方を操作の規則が断るか（docs/28 §4.2.4）。
-///
-/// `refuses_overlap` より先に見る——あちらは幾何の理由なので、そもそも動かせないものに先に
-/// 当てると、行き先によって説明が変わる。判断そのものは持たず `subnet_move::decide` の答えを
-/// 写すだけ（ここに規則を書くと、確認の窓と食い違う）。
-fn policy_refusal(
     iac: &crate::play::design::document::IaCState,
     info: &DragInfo,
-    landed: Option<&iac_core::cfn::LogicalId>,
-) -> Option<String> {
-    let logical = iac.resources_of(info.id).first().cloned()?;
-    match iac_core::subnet_move::decide(iac.resources(), &logical, landed) {
-        iac_core::subnet_move::DropOutcome::Refuse(why) => Some(why),
-        _ => None,
+) -> (Verdict, Option<iac_core::cfn::LogicalId>) {
+    use iac_core::subnet_move::DropOutcome;
+    let refused = |why: &str| (Verdict::Refused(why.to_owned()), None);
+
+    if info.hover.is_some() && info.hover == proj.display_pos(city, info.id) {
+        return (Verdict::Home, None);
     }
+    let Some(at) = info.hover else {
+        return refused(OFF_THE_BOARD);
+    };
+    if proj.display.contains_key(&info.id) {
+        return refused(STAYS_ON_THE_STRIP);
+    }
+    if !crate::play::design::city::is_buildable(at) {
+        return refused(NOT_ON_THE_STRIP);
+    }
+    if proj.node_at(city, at).is_some() {
+        return refused(TAKEN);
+    }
+
+    let shown = crate::play::rendering::enclosures::current(city, proj, iac);
+    let landed = crate::play::rendering::enclosures::subnet_at(&shown, at).map(|p| p.id.clone());
+    let outcome = iac
+        .resources_of(info.id)
+        .first()
+        .map_or(DropOutcome::Nothing, |id| {
+            iac_core::subnet_move::decide(iac.resources(), id, landed.as_ref())
+        });
+    if let DropOutcome::Refuse(why) = outcome {
+        return (Verdict::Refused(why), landed);
+    }
+    if let Some(why) = refuses_overlap(city, proj, iac, info, at, landed.as_ref()) {
+        return (Verdict::Refused(why), landed);
+    }
+    let verdict = match outcome {
+        DropOutcome::Confirm(_) => Verdict::Asks(ASKS_TO_MOVE),
+        DropOutcome::NeedsSubnetSelection { .. } => Verdict::Asks(ASKS_FOR_SUBNETS),
+        DropOutcome::Nothing | DropOutcome::Refuse(_) => Verdict::Allowed {
+            note: moving_into_a_vpc_does_nothing(&shown, iac, info, at),
+        },
+    };
+    (verdict, landed)
 }
 
 /// VPC の枠の中へ動かしたが、所属は変わらないことの説明（docs/52 §3.4）。
@@ -183,8 +292,7 @@ fn policy_refusal(
 /// 出すのは3つとも満たすときだけ: Group 経由で属す種類 ／ VPC の枠の中へ落ちた ／ まだどの VPC にも
 /// 属していない。関係ない移動に毎回出すと、本物の拒否が埋もれる。
 fn moving_into_a_vpc_does_nothing(
-    city: &CityGraph,
-    proj: &crate::play::rendering::board_view::BoardProjection,
+    shown: &[crate::board::enclosure_layout::PlacedEnclosure],
     iac: &crate::play::design::document::IaCState,
     info: &DragInfo,
     to: (i32, i32),
@@ -199,9 +307,8 @@ fn moving_into_a_vpc_does_nothing(
         return None;
     }
     // VPC の枠の中へ落ちたときだけ
-    let shown = crate::play::rendering::enclosures::current(city, proj, iac);
     let enclosures = iac_core::enclosure::enclosures_of(iac.resources());
-    match crate::play::rendering::enclosures::drop_target(&shown, &enclosures, to) {
+    match crate::play::rendering::enclosures::drop_target(shown, &enclosures, to) {
         crate::play::rendering::enclosures::DropTarget::Band { .. } => {
             Some("VPC には入っていません（置き直すと Subnet を選べます）".to_string())
         }
@@ -222,9 +329,6 @@ fn refuses_overlap(
     to: (i32, i32),
     landed: Option<&iac_core::cfn::LogicalId>,
 ) -> Option<String> {
-    if to == info.from_cell {
-        return None;
-    }
     let logical = iac.resources_of(info.id).first().cloned()?;
     // 囲いをまたぐ移動なら、所属も変わった状態で見る——Subnet を移すと元の Subnet・親の VPC・兄弟の
     // Subnet の矩形も全部変わるので、座標だけ差し替えると移った先以外との重なりを見落とす
@@ -298,7 +402,7 @@ fn security_groups_in(
 /// ここで正本を書かない（`edit::apply_action` の入口は `project::apply_edits` の1か所）。
 /// 落とし先の Subnet は呼び手が「動かす前」の枠（`rendering::enclosures`）から決めて渡す
 /// ——枠を光らせるのと同じ答えを読まないと、光った枠と違う所へ入る。
-/// 確認を開いたら（答えを待つなら）`true` で、呼び手はそのとき `pos` を書かない（docs/59 §18.6）。
+/// 呼ぶのは [`judge_move`] が「訊く」と答えたときだけで、呼び手は `pos` を書かない（docs/59 §18.6）。
 #[allow(clippy::too_many_arguments)] // 盤面・見せ方・正本・2つの窓・掴んでいるもの
 fn settle_subnet_move(
     city: &CityGraph,
@@ -316,12 +420,12 @@ fn settle_subnet_move(
     // 動かす「前」に決めた落とし先——動かした後に決め直すと、掴んだ建物の枠が一緒に動いて
     // 「自分の Subnet の中に居る」ことになり、確認が出ない
     to: Option<&iac_core::cfn::LogicalId>,
-) -> bool {
+) {
     use iac_core::subnet_move::DropOutcome;
 
     // このノードが持つ主リソース（通常は0か1個）
     let Some(logical_id) = iac.resources_of(info.id).first().cloned() else {
-        return false;
+        return;
     };
     match iac_core::subnet_move::decide(iac.resources(), &logical_id, to) {
         DropOutcome::Confirm(mv) => {
@@ -334,8 +438,6 @@ fn settle_subnet_move(
                     mv,
                 },
             );
-            // 設計はまだ書かない——答えが出てから（docs/59 §18.6）
-            return true;
         }
         // 黙って何も起きないにはしない（§4.2.1）——既存の受け皿へ流す。
         // 断られたのは正本の `SubnetId` だけで、盤面の移動は成立する
@@ -347,16 +449,12 @@ fn settle_subnet_move(
         // 書き先が入れ子の型は、断らずに窓で訊く（2026-08-28 利用者判断）——置くときは窓が出るのに
         // 動かすと断られる、という食い違いを消す
         DropOutcome::NeedsSubnetSelection { target_vpc } => {
-            // 窓は1つしか出せない。`drag_and_select` の入口で `any_open()` を弾いているのでここへは
-            // 来ないはずだが、来たら「動かさない」側へ倒す——`false` は「確認は要らない」と同じ意味で、
-            // 呼び手が座標だけ確定してしまう。`true`（答えを待つ）なら何も起きないだけで、正本が変わらないのに
-            // 建物だけ動くよりは正しい
+            // 窓は1つしか出せない（`drag_and_select` の入口で弾いているので、ここへは来ないはず）
             if dialog.any_open() {
-                return true;
+                return;
             }
             let Some(to) = to else {
-                // 落とし先が無いのに入れ子の窓を開こうとした——動かさない
-                return true;
+                return;
             };
             let shown = crate::play::rendering::enclosures::current(city, proj, iac);
             let enclosures = iac_core::enclosure::enclosures_of(iac.resources());
@@ -393,17 +491,14 @@ fn settle_subnet_move(
                 },
                 &current,
             );
-            // 設計はまだ書かない——答えが出てから
-            return true;
         }
         DropOutcome::Nothing => {}
     }
-    false
 }
 
 /// 設計フェーズ: 建物のドラッグ移動と、クリック（動かさず離す）でのインスペクタ選択。
 /// 移動は位置の見た目だけでグラフに影響しないため、変更回数には数えない。固定インフラも移動可。
-/// ここはドラッグの状態（[`DragState`]）を更新し、離したときに確定するだけで、掴んでいる間の
+/// ここはドラッグの状態（[`DragState`]）を更新し、離したときに確定するだけで、運んでいる間の
 /// 絵の位置は描画側（`rendering::buildings::refresh_node_appearance`）が決める（docs/71 R2-1）。
 #[allow(clippy::too_many_arguments)]
 pub fn drag_and_select(
@@ -431,9 +526,7 @@ pub fn drag_and_select(
     if link.blocks_pointer() {
         return;
     }
-    // 窓が出ている間は盤面を触らせない。`settle_subnet_move` は「窓を開けなかった」ときも `false`
-    // （＝確認は要らない）を返すので、掴めると呼び手が `apply_move` で座標だけ確定し、正本は
-    // 変わらないのに建物だけ動く。入口で捨てれば、モーダルの背後で盤面を操作できる問題も同時に塞がる。
+    // 窓が出ている間は盤面を触らせない——モーダルの背後で建物が動く。
     // 掴みかけも落とす（窓を閉じた瞬間に、掴んだままだった建物が飛ばないように）
     if dialog.any_open() {
         drag.0 = None;
@@ -454,11 +547,14 @@ pub fn drag_and_select(
         if let Some(w) = world
             && let Some(id) = node_at_world(city, &proj, &catalog.0, &assets, w)
             && let Some(from_cell) = city.pos.get(&id).copied()
+            && let Some((foot, _)) = proj.drawn_at(city, id)
         {
             drag.0 = Some(DragInfo {
                 id,
                 from_cell,
                 press_world: w,
+                foot,
+                pointer: w,
                 dragging: false,
                 hover: None,
             });
@@ -467,92 +563,101 @@ pub fn drag_and_select(
     }
 
     if buttons.pressed(MouseButton::Left) {
-        if let Some(info) = drag.0.as_mut()
-            && let Some(w) = world
-        {
-            if !info.dragging && w.distance(info.press_world) > DRAG_THRESHOLD {
-                info.dragging = true;
-            }
+        if let Some(info) = drag.0.as_mut() {
+            info.dragging |= world.is_some_and(|w| w.distance(info.press_world) > DRAG_THRESHOLD);
             if info.dragging {
-                info.hover =
-                    world_to_cell(w).filter(|c| crate::play::design::city::is_buildable(*c));
-                // 絵は動かさない（docs/71 R2-1）——位置を書くのは `buildings::refresh_node_appearance` だけ
-                // （`grab_lift` で自分のマスの上に浮かせる）
+                // 絵はここで動かさない（docs/71 R2-1）——`board_view::project` が映し方へ写し、
+                // 位置を書くのは `buildings::refresh_node_appearance` だけ
+                info.follow(world);
             }
         }
         return;
     }
 
     if buttons.just_released(MouseButton::Left)
-        && let Some(info) = drag.0.take()
+        && let Some(mut info) = drag.0.take()
     {
         if info.dragging {
-            let mut final_cell =
-                drop_target(city, &proj, info.from_cell, world.and_then(world_to_cell));
-            // 落とし先は「動かす前」の枠から決める。プレイヤーが狙うのは見えている枠で、`city.pos` を先に
-            // 書き換えると、掴んだ建物の枠（中身の外接矩形）が一緒に動き、「自分の Subnet の中」に居る
-            // ことになる（Public → Private のドラッグで確認が出ない）。
-            // 拒否・幾何・確認の3つの判定がこの同じ答えを読む
-            let landed = {
-                let shown = crate::play::rendering::enclosures::current(city, &proj, iac);
-                crate::play::rendering::enclosures::subnet_at(&shown, final_cell)
-                    .map(|p| p.id.clone())
-            };
-            // 操作の可否を先に見る——`refuses_overlap` は幾何の理由（枠が重なる）で断るので、そもそも
-            // 動かせないものに先に走らせると、行き先によって同じ不可能な操作に別の説明が出る。
-            // 型の理由は行き先に依らないので、そちらを先に出す
-            let refused = policy_refusal(iac, &info, landed.as_ref())
-                .or_else(|| refuses_overlap(city, &proj, iac, &info, final_cell, landed.as_ref()));
-            // 囲いを重ねる移動は取り消して元へ戻す（docs/28 §4.2.3）——重なると「どちらの VPC の中か」が
-            // 読めなくなる。ここで正本は触らない（座標を戻すだけ）
-            match refused {
-                Some(why) => {
-                    final_cell = info.from_cell;
-                    // 黙って戻さない——出さないと、掴んで離しただけで元に戻る原因の分からない挙動になる
-                    notices.post(
-                        crate::play::diagnostics::notice::Topic::Board,
-                        crate::play::diagnostics::notice::NoticeStyle::Failure,
-                        why,
-                    );
+            info.follow(world);
+            let topic = crate::play::diagnostics::notice::Topic::Board;
+            let failure = crate::play::diagnostics::notice::NoticeStyle::Failure;
+            // 判定は予告と同じ1本。ここで場合分けを足さない——予告と食い違う
+            let (verdict, landed) = judge_move(city, &proj, iac, &info);
+            match verdict {
+                // 黙って戻さない——出さないと、掴んで離しただけで元に戻る原因の分からない挙動になる
+                Verdict::Refused(why) => notices.post(topic, failure, why),
+                // 通ったら前の理由を消す（消さないと、直した後も古い赤字が出続ける）
+                Verdict::Home => notices.clear(topic),
+                Verdict::Allowed { note } => {
+                    match note {
+                        Some(why) => notices.post(topic, failure, why),
+                        None => notices.clear(topic),
+                    }
+                    if let Some(to) = info.hover {
+                        crate::play::project::apply_move(&mut *city, info.id, to);
+                    }
                 }
-                // 通ったら前の理由を消す（消さないと、直した後も古い赤字が出続ける。`author_place` の `Ok` 側と同じ）
-                None => notices.clear(crate::play::diagnostics::notice::Topic::Board),
-            }
-            // VPC の中へ動かしても、所属は変わらない（docs/52 §3.4）。掴んで移す道は「単一の `SubnetId`」
-            // 前提なので、Group 経由で属す種類は正本に何も書かれない。黙って動くと画面だけが先行する
-            // （docs/52 §2.1 で禁じた形）ので、入れ直す操作が無い以上、せめて「入っていない」と言う
-            if let Some(why) = moving_into_a_vpc_does_nothing(city, &proj, iac, &info, final_cell) {
-                notices.post(
-                    crate::play::diagnostics::notice::Topic::Board,
-                    crate::play::diagnostics::notice::NoticeStyle::Failure,
-                    why,
-                );
-            }
-            let moved = final_cell != info.from_cell;
-            // 囲いをまたいだか（docs/28 §4.2.2）。ここで正本は書かず、確認を出すだけ。
-            // 確認を開いたら `pos` も書かない（docs/59 §18.6）——答えを待たずに設計を書くと、断られたときに
-            // 「戻す処理」が要る。仮位置は `BoardProjection::pending_move` が見せ方として持つ
-            let awaiting = moved
-                && settle_subnet_move(
-                    city,
-                    &proj,
-                    &mut *iac,
-                    &mut notices,
-                    &mut dialog,
-                    &mut pending,
-                    &mut pending_window,
-                    &mut picked_subnets.0,
-                    &info,
-                    final_cell,
-                    landed.as_ref(),
-                );
-            if !awaiting {
-                // 確認が要らない移動は、その場で確定する
-                crate::play::project::apply_move(&mut *city, info.id, final_cell);
+                // 囲いをまたぐ（docs/28 §4.2.2）。ここで正本も `pos` も書かず、窓を出すだけ
+                // （docs/59 §18.6）——答えを待たずに設計を書くと、断られたときに「戻す処理」が要る。
+                // 仮位置は `BoardProjection::pending_move` が見せ方として持つ
+                Verdict::Asks(_) => {
+                    notices.clear(topic);
+                    if let Some(to) = info.hover {
+                        settle_subnet_move(
+                            city,
+                            &proj,
+                            &mut *iac,
+                            &mut notices,
+                            &mut dialog,
+                            &mut pending,
+                            &mut pending_window,
+                            &mut picked_subnets.0,
+                            &info,
+                            to,
+                            landed.as_ref(),
+                        );
+                    }
+                }
             }
         } else {
             selected_node.0 = Some(info.id);
         }
+    }
+}
+
+/// [`drag_and_select`] が走らない間の掴みを片付ける（docs/72 順1・順2）。
+///
+/// あちらは、カーソルがパネルの上にある間も、設計フェーズ以外でも走らない。そこで離されると「離した」を
+/// 見る人がおらず、建物が宙に浮いたまま残る。パネルの上にいる間は「盤面の外」を指していることにする
+/// ——最後に指したマスの予告（置ける）を出し続けると、離したときに嘘になる。
+/// 盤面の上で離したぶんは先に `drag_and_select` が片付けるので、ここには来ない。
+pub fn drop_lost_grab(
+    buttons: Res<ButtonInput<MouseButton>>,
+    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    phase: Res<State<crate::play::Phase>>,
+    mut drag: ResMut<DragState>,
+    mut notices: ResMut<crate::play::diagnostics::notice::Notices>,
+) {
+    // 読むだけで変更の印を付けない
+    let Some(info) = drag.0.as_ref() else { return };
+    let (dragging, aiming) = (info.dragging, info.hover.is_some());
+    if *phase.get() != crate::play::Phase::Design {
+        // 走行中は動かせない
+        drag.0 = None;
+    } else if !buttons.pressed(MouseButton::Left) {
+        drag.0 = None;
+        if dragging {
+            notices.post(
+                crate::play::diagnostics::notice::Topic::Board,
+                crate::play::diagnostics::notice::NoticeStyle::Failure,
+                OFF_THE_BOARD,
+            );
+        }
+    } else if aiming
+        && egui_wants.wants_any_pointer_input()
+        && let Some(info) = drag.0.as_mut()
+    {
+        info.hover = None;
     }
 }
 
@@ -625,9 +730,27 @@ pub fn place_or_remove(
             // 建物矩形は外れたが足元マスは占有 → 選択扱い
             Some(id) => selected_node.0 = Some(id),
             // `GLOBAL` 帯には建てられない（docs/28 §1.8）——帯は映す場所で、置く場所ではない
-            None if !crate::play::design::city::is_buildable(cell) => {}
+            None if !crate::play::design::city::is_buildable(cell) => {
+                if selected.0.is_some() {
+                    notices.post(
+                        crate::play::diagnostics::notice::Topic::Board,
+                        crate::play::diagnostics::notice::NoticeStyle::Failure,
+                        NOT_ON_THE_STRIP,
+                    );
+                }
+            }
             None => match selected.0.clone() {
                 Some(sref) if mission.0.can_place(&sref.service) => {
+                    // 断ると決まっているなら名前を訊かない（docs/72 順2）——打たせてから断ると無駄になる。
+                    // 選択は残す（隣のマスを押し直せる）
+                    if let Verdict::Refused(why) = judge_place(city, &proj, iac, &sref, cell) {
+                        notices.post(
+                            crate::play::diagnostics::notice::Topic::Board,
+                            crate::play::diagnostics::notice::NoticeStyle::Failure,
+                            why,
+                        );
+                        return;
+                    }
                     // 入り先は落としたマスが決める（docs/36 段3）
                     let region = sandbox_region(&source, &sandbox);
                     // 正本を作る置き方なので、まず名前を訊く。ここでは盤面も正本も触らず、続きは
@@ -805,66 +928,93 @@ fn placing_clash(
     .map(|clash| clash.message(crate::play::rendering::enclosures::Doing::Placing))
 }
 
-/// いま指しているマスが断られるかを毎フレーム見る（docs/39 §4 の C）。
+/// `at` へ新しく置いたらどうなるか（docs/72 順2）。予告と、押した瞬間の両方がここを通る。
 ///
-/// 1マスぶんだけ（全マス走査の docs/39 §4 の B はやらない）。判定は本番と同じ関数
-/// （`refuses_overlap` / `placing_clash`）——別に引くと、赤いのに置ける／赤くないのに断られるが起きる。
-/// 帯（`Band`）では赤くしない——どの Subnet を選ぶかは窓で訊くまで決まらないので、決まっていない
-/// ことを赤で断言しない。
-#[allow(clippy::too_many_arguments)]
-pub fn watch_refused_cell(
+/// 名前はまだ訊いていないが、幾何の判定は名前に依らない。どの Subnet を選ぶかで変わる所は断らない
+/// ——決まっていないことを赤で断言しない（選んだ後に `author_place` の門が見る）。
+fn judge_place(
+    city: &CityGraph,
+    proj: &crate::play::rendering::board_view::BoardProjection,
+    iac: &crate::play::design::document::IaCState,
+    service: &ServiceRef,
+    at: (i32, i32),
+) -> Verdict {
+    use crate::play::BandAsk;
+    use crate::play::rendering::enclosures::{DropTarget, drop_target};
+
+    let shown = crate::play::rendering::enclosures::current(city, proj, iac);
+    let enclosures = iac_core::enclosure::enclosures_of(iac.resources());
+    let ask = crate::play::band_ask(Some(service));
+    // 窓を開くかの分かれ目は `decide_into` と同じ（複数の Subnet を持つ種類は、枠へ落としても訊く）
+    let into = match drop_target(&shown, &enclosures, at) {
+        DropTarget::Subnet(_) if ask == BandAsk::Many => {
+            return Verdict::Asks(ASKS_WHERE_TO_PLACE);
+        }
+        DropTarget::Band { .. } if ask != BandAsk::Nothing => {
+            return Verdict::Asks(ASKS_WHERE_TO_PLACE);
+        }
+        DropTarget::Subnet(id) => Some(id),
+        DropTarget::Band { .. } | DropTarget::Outside => None,
+    };
+    let into = into
+        .as_ref()
+        .map_or(crate::iac::author::Into::Nowhere, |id| {
+            crate::iac::author::Into::Subnet(id)
+        });
+    match placing_clash(city, proj, iac, service, at, into, &Default::default()) {
+        Some(why) => Verdict::Refused(why),
+        None => Verdict::Allowed { note: None },
+    }
+}
+
+/// 離す（押す）前に、どうなるかを見ておく（docs/72 順2）。
+///
+/// 判定は重い（100棟で1フレームぶん・docs/72 §2.1）ので、指すマスか盤面か設計が変わったときだけ
+/// やり直す。
+pub fn forecast_drop(
     city: Res<CityGraph>,
     proj: Res<crate::play::rendering::board_view::BoardProjection>,
     iac: Res<crate::play::design::document::IaCState>,
     drag: Res<DragState>,
-    aim: Res<GhostAim>,
+    ghost: Res<GhostAim>,
     selected: Res<SelectedService>,
-    mut refused: ResMut<RefusedCell>,
+    mut forecast: ResMut<DropForecast>,
 ) {
-    refused.0 = None;
-    // ① 掴んで動かしている
-    if let Some(info) = drag.0.as_ref().filter(|d| d.dragging)
-        && let Some(at) = info.hover
-    {
-        let shown = crate::play::rendering::enclosures::current(&city, &proj, &iac);
-        let landed =
-            crate::play::rendering::enclosures::subnet_at(&shown, at).map(|p| p.id.clone());
-        if let Some(why) = policy_refusal(&iac, info, landed.as_ref())
-            .or_else(|| refuses_overlap(&city, &proj, &iac, info, at, landed.as_ref()))
-        {
-            refused.0 = Some((at, why));
-        }
-        return;
-    }
-    // ② これから置く（ゴーストが出ている間だけ）
-    let Some(at) = aim.0 else { return };
-    let Some(service) = selected.0.as_ref() else {
-        return;
-    };
-    // 入り先の決め方も本番と同じ1本（`drop_target`）
-    let shown = crate::play::rendering::enclosures::current(&city, &proj, &iac);
-    let enclosures = iac_core::enclosure::enclosures_of(iac.resources());
-    let into = match crate::play::rendering::enclosures::drop_target(&shown, &enclosures, at) {
-        // 複数 Subnet の型は、枠へ落としても窓が開く——本番が `Into::Subnet` を通らないので、ここも
-        // 赤くしない（`Into::Subnet` のまま判定すると、置けるはずのマスが拒否の顔になる）
-        crate::play::rendering::enclosures::DropTarget::Subnet(_)
-            if crate::play::band_ask(Some(service)) == crate::play::BandAsk::Many =>
-        {
+    let carrying = drag.0.as_ref().filter(|d| d.dragging);
+    let aim = match (carrying, ghost.0, selected.0.as_ref()) {
+        (Some(d), _, _) => Aim::Carry {
+            id: d.id,
+            hover: d.hover,
+        },
+        (None, Some(at), Some(service)) => Aim::Place {
+            service: service.clone(),
+            at,
+        },
+        _ => {
+            if forecast.now.is_some() {
+                *forecast = DropForecast::default();
+            }
             return;
         }
-        crate::play::rendering::enclosures::DropTarget::Subnet(id) => Some(id),
-        crate::play::rendering::enclosures::DropTarget::Outside => None,
-        // 帯は赤くしない（上の説明のとおり）
-        crate::play::rendering::enclosures::DropTarget::Band { .. } => return,
     };
-    let into = into
-        .as_ref()
-        .map(crate::iac::author::Into::Subnet)
-        .unwrap_or(crate::iac::author::Into::Nowhere);
-    // 幾何の判定は名前に依らない（名前はまだ訊いていない）。赤くするかは「そのマスに置けるか」だけ
-    if let Some(why) = placing_clash(&city, &proj, &iac, service, at, into, &Default::default()) {
-        refused.0 = Some((at, why));
+    if !city.is_changed() && !iac.is_changed() && forecast.aim.as_ref() == Some(&aim) {
+        return;
     }
+    let now = match (&aim, carrying) {
+        (Aim::Place { service, at }, _) => Forecast {
+            at: Some(*at),
+            verdict: judge_place(&city, &proj, &iac, service, *at),
+        },
+        (Aim::Carry { hover, .. }, Some(info)) => Forecast {
+            at: *hover,
+            verdict: judge_move(&city, &proj, &iac, info).0,
+        },
+        (Aim::Carry { .. }, None) => return,
+    };
+    *forecast = DropForecast {
+        now: Some(now),
+        aim: Some(aim),
+    };
 }
 
 /// 窓に関わるものの束。引数を増やすより「窓の状態」という1つの意味にまとめる。
@@ -1498,7 +1648,7 @@ mod tests {
             answer_subnet_window,
             select_during_run,
             update_ghost,
-            watch_refused_cell,
+            forecast_drop,
         ));
         schedule
             .initialize(&mut world)
@@ -1561,17 +1711,35 @@ mod tests {
         assert_eq!(city.graph.nodes().len(), 1, "置けていない");
     }
 
+    /// (3, 4) に置いた EC2 を `at` で離したときの答え。`others` には別の建物が居る
+    fn carried_to(at: Option<(i32, i32)>, others: &[(i32, i32)]) -> Verdict {
+        let mut city = CityGraph::default();
+        let id = city.place(ServiceRef::new("ec2", "t3.micro"), (3, 4));
+        for cell in others {
+            city.place(ServiceRef::new("ec2", "t3.micro"), *cell);
+        }
+        let info = DragInfo {
+            id,
+            from_cell: (3, 4),
+            press_world: Vec2::ZERO,
+            foot: Vec2::ZERO,
+            pointer: Vec2::ZERO,
+            dragging: true,
+            hover: at,
+        };
+        judge_move(&city, &Default::default(), &Default::default(), &info).0
+    }
+
+    const GOES: Verdict = Verdict::Allowed { note: None };
+
     /// `GLOBAL` 帯へ引きずり落とせない——置く経路だけ `is_buildable` で塞ぐと、帯へ落としたとき
     /// `pos` が `GLOBAL_ROW` になり、そのまま保存される。
     #[test]
     fn a_building_cannot_be_dragged_onto_the_global_strip() {
-        let city = CityGraph::default();
-        let proj = crate::play::rendering::board_view::BoardProjection::default();
-        let from = (3, 4);
         let strip = (7, crate::play::rendering::board_view::GLOBAL_ROW);
         assert_eq!(
-            drop_target(&city, &proj, from, Some(strip)),
-            from,
+            carried_to(Some(strip), &[]),
+            Verdict::Refused(NOT_ON_THE_STRIP.into()),
             "帯へ落ちている（盤面の外の座標が保存される）"
         );
     }
@@ -1579,27 +1747,25 @@ mod tests {
     /// 空きマスへは落とせる——塞ぎすぎて動かせなくなっていないこと。
     #[test]
     fn a_building_still_moves_to_an_empty_cell() {
-        let city = CityGraph::default();
-        let proj = crate::play::rendering::board_view::BoardProjection::default();
-        assert_eq!(drop_target(&city, &proj, (3, 4), Some((5, 5))), (5, 5));
-        // 盤面の外は元へ戻る（カーソルが盤面を外れた）
-        assert_eq!(drop_target(&city, &proj, (3, 4), None), (3, 4));
+        assert_eq!(carried_to(Some((5, 5)), &[]), GOES);
+        // 盤面の外は、理由を言って元へ戻る（カーソルが盤面を外れた）
+        assert_eq!(
+            carried_to(None, &[]),
+            Verdict::Refused(OFF_THE_BOARD.into())
+        );
     }
 
     /// 建物の居るマスへは落とせない（元のマスは自分なので落とせる）。
     #[test]
     fn a_building_does_not_land_on_another_building() {
-        let mut city = CityGraph::default();
-        let proj = crate::play::rendering::board_view::BoardProjection::default();
-        city.place(ServiceRef::new("ec2", "t3.micro"), (5, 5));
         assert_eq!(
-            drop_target(&city, &proj, (3, 4), Some((5, 5))),
-            (3, 4),
+            carried_to(Some((5, 5)), &[(5, 5)]),
+            Verdict::Refused(TAKEN.into()),
             "他の建物の上に重なっている"
         );
         assert_eq!(
-            drop_target(&city, &proj, (5, 5), Some((5, 5))),
-            (5, 5),
+            carried_to(Some((3, 4)), &[(5, 5)]),
+            Verdict::Home,
             "自分の居るマスへ戻せない"
         );
     }
@@ -1608,8 +1774,6 @@ mod tests {
     /// 置ける」に戻るので、両者が一致することを番人にする。
     #[test]
     fn what_you_can_drop_onto_is_what_you_can_build_on() {
-        let city = CityGraph::default();
-        let proj = crate::play::rendering::board_view::BoardProjection::default();
         for y in [
             crate::play::rendering::board_view::GLOBAL_ROW,
             0,
@@ -1619,7 +1783,7 @@ mod tests {
             for x in [0, 5, city::GRID_W - 1] {
                 let cell = (x, y);
                 let can_build = crate::play::design::city::is_buildable(cell);
-                let can_drop = drop_target(&city, &proj, (1, 1), Some(cell)) == cell;
+                let can_drop = carried_to(Some(cell), &[]) == GOES;
                 assert_eq!(
                     can_build, can_drop,
                     "{cell:?} で「置ける」と「落とせる」が食い違う"
@@ -2371,6 +2535,8 @@ mod subnet_window_runtime {
             id: node,
             from_cell: (3, 3),
             press_world: Vec2::ZERO,
+            foot: Vec2::ZERO,
+            pointer: Vec2::ZERO,
             dragging: true,
             hover: Some((7, 7)),
         })));
@@ -2577,16 +2743,6 @@ mod subnet_window_runtime {
         window.set_cursor_position(Some(Vec2::new(at.x + 400.0, 300.0 - at.y)));
     }
 
-    /// いまのカーソルのワールド位置（本番と同じ `cursor_world` で読む）
-    fn pointer(world: &mut World) -> Option<Vec2> {
-        use bevy::ecs::system::RunSystemOnce;
-        world
-            .run_system_once(|w: Query<&Window>, c: Query<(&Camera, &GlobalTransform)>| {
-                cursor_world(&w, &c)
-            })
-            .expect("走らない")
-    }
-
     fn sprite_at(world: &mut World) -> Vec2 {
         let mut q = world.query::<(&buildings::NodeSprite, &Transform)>();
         q.single(world)
@@ -2596,151 +2752,214 @@ mod subnet_window_runtime {
             .truncate()
     }
 
-    /// 押しただけ → 運ぶ、まで進めた世界。`appearance_first` で2つの系統の順を決める
-    /// （本番は `drag_and_select` → `refresh_node_appearance`）。
-    fn grabbed_and_carried(appearance_first: bool) -> (World, Schedule, NodeId, Vec2) {
-        let (mut world, _s, _c) = a_world();
-        let node = {
-            let mut city = world.resource_mut::<CityGraph>();
-            let n = city
-                .graph
-                .add_node_in(ServiceRef::new("ec2", "t3.micro"), None);
-            city.pos.insert(n, (3, 3));
-            n
-        };
-        let home = city::cell_to_world((3, 3));
-        world.spawn((
-            buildings::NodeSprite(node),
-            Sprite::default(),
-            Transform::from_translation(home.extend(0.0)),
-        ));
-        point_at(&mut world, home);
-        assert_eq!(
-            pointer(&mut world),
-            Some(home),
-            "前提: カーソルを置けていない"
-        );
-        world.insert_resource(SpriteAssets::default());
-        world.insert_resource(SelectedNode::default());
-        world.insert_resource(LinkDrag::default());
-        world.insert_resource(
-            crate::play::placement::subnet_move_window::PendingSubnetMove::default(),
-        );
-        // 押しただけ（まだ閾値を越えていない）
-        world.insert_resource(DragState(Some(DragInfo {
-            id: node,
-            from_cell: (3, 3),
-            press_world: home,
-            dragging: false,
-            hover: None,
-        })));
-        let mut buttons = ButtonInput::<MouseButton>::default();
-        buttons.press(MouseButton::Left);
-        buttons.clear_just_pressed(MouseButton::Left);
-        world.insert_resource(buttons);
+    /// 掴む建物のマスと、運ぶ先のマス（屋根を掴んでも画面に収まる、盤面の中ほど）
+    const HOME: (i32, i32) = (10, 6);
+    const TO: (i32, i32) = (13, 9);
 
-        let mut schedule = Schedule::default();
-        if appearance_first {
-            schedule.add_systems((buildings::refresh_node_appearance, drag_and_select).chain());
-        } else {
-            schedule.add_systems((drag_and_select, buildings::refresh_node_appearance).chain());
-        }
-        schedule.run(&mut world);
-        if !appearance_first {
-            assert!(
-                (sprite_at(&mut world) - home).length() < 1e-3,
-                "押しただけで建物が動いた（{}）——ただのクリックで跳ねる",
-                sprite_at(&mut world)
-            );
-        }
-
-        // 運ぶ——別のマスを指して3フレーム回す。本番の順（掴み → 見た目）では1フレーム目から持ち上がり、
-        // どちらの順でも2フレーム目以降は動かない（逆順だと持ち上がりが1フレーム遅れるだけ）
-        move_pointer(&mut world, city::cell_to_world((7, 7)));
-        let mut seen = Vec::new();
-        for _ in 0..3 {
-            schedule.run(&mut world);
-            seen.push(sprite_at(&mut world));
-        }
-        assert!(
-            (seen[1] - seen[2]).length() < 1e-3,
-            "順（見た目が先={appearance_first}）: 運んでいる間に建物が揺れた（{seen:?}）"
-        );
-        if !appearance_first {
-            assert!(
-                (seen[0] - seen[1]).length() < 1e-3,
-                "本番の順で、掴んだフレームに持ち上がっていない（{seen:?}）"
-            );
-        }
-        (world, schedule, node, home)
-    }
-
-    /// 運んでいる建物を、カーソルの位置に描かない（docs/71 R2-1・docs/62 §2.1）。
+    /// 掴んで運ぶ世界（掴み → 映し方 → 建物の絵、を本番と同じ並びで回す）。
     ///
-    /// 位置（`Transform`）を書くのは見た目の系統（`refresh_node_appearance`）だけ。`drag_and_select` も
-    /// 書くと、順序しだいで後に走ったほうが勝ち、建物がカーソルへ飛ぶ。どちらの順で走っても、
-    /// カーソルの位置には来ない。
-    #[test]
-    fn a_carried_building_is_never_drawn_at_the_pointer_in_either_order() {
-        let far = city::cell_to_world((7, 7));
-        for appearance_first in [false, true] {
-            let (mut world, _schedule, _node, home) = grabbed_and_carried(appearance_first);
-            let lifted = home + Vec2::Y * city::TILE_H * 0.25;
-            let at = sprite_at(&mut world);
-            assert!(
-                (at - far).length() > 1.0,
-                "順（見た目が先={appearance_first}）: 運んでいる建物がカーソルの位置 {at} に描かれた\
-                 ——正本（離すまで {home} のマス）と画面が食い違う"
+    /// 建物は [`HOME`] に1つ。掴むところから本物のマウス入力で動かす。
+    struct Carrying {
+        world: World,
+        schedule: Schedule,
+        node: NodeId,
+        home: Vec2,
+    }
+
+    impl Carrying {
+        /// 建物の足元から `grip` だけ離れた点を押したところまで
+        fn pressed(grip: Vec2) -> Self {
+            let (mut world, _s, _c) = a_world();
+            let node = {
+                let mut city = world.resource_mut::<CityGraph>();
+                let n = city
+                    .graph
+                    .add_node_in(ServiceRef::new("ec2", "t3.micro"), None);
+                city.pos.insert(n, HOME);
+                n
+            };
+            let home = city::cell_to_world(HOME);
+            world.spawn((
+                buildings::NodeSprite(node),
+                Sprite::default(),
+                Transform::from_translation(home.extend(0.0)),
+            ));
+            point_at(&mut world, home + grip);
+            world.insert_resource(SpriteAssets::default());
+            world.insert_resource(SelectedNode::default());
+            world.insert_resource(LinkDrag::default());
+            world.insert_resource(crate::play::rendering::board_view::BoardView::default());
+            world.insert_resource(
+                crate::play::placement::subnet_move_window::PendingSubnetMove::default(),
             );
-            assert!(
-                (at - lifted).length() < 1e-3,
-                "順（見た目が先={appearance_first}）: 運んでいる建物が {at} にある——自分のマスの上 {lifted} ではない"
+            world.init_resource::<DragState>();
+            let mut buttons = ButtonInput::<MouseButton>::default();
+            buttons.press(MouseButton::Left);
+            world.insert_resource(buttons);
+            let mut schedule = Schedule::default();
+            schedule.add_systems(
+                (
+                    drag_and_select,
+                    crate::play::rendering::board_view::project,
+                    buildings::refresh_node_appearance,
+                )
+                    .chain(),
             );
+            let mut me = Self {
+                world,
+                schedule,
+                node,
+                home,
+            };
+            me.step();
+            me.world
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .clear_just_pressed(MouseButton::Left);
+            assert!(
+                me.world.resource::<DragState>().0.is_some(),
+                "前提: 建物を掴めていない（掴んだ点 {grip}）"
+            );
+            me.step();
+            assert!(
+                (me.sprite() - home).length() < 1e-3,
+                "押しただけで建物が動いた（{}）——ただのクリックで跳ねる",
+                me.sprite()
+            );
+            me
+        }
+
+        fn step(&mut self) {
+            self.schedule.run(&mut self.world);
+        }
+
+        /// カーソルを `at` へ動かして1フレーム回す
+        fn move_to(&mut self, at: Vec2) {
+            move_pointer(&mut self.world, at);
+            self.step();
+        }
+
+        fn release(&mut self) {
+            self.world
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .release(MouseButton::Left);
+            self.step();
+        }
+
+        fn sprite(&mut self) -> Vec2 {
+            sprite_at(&mut self.world)
+        }
+
+        fn cell(&self) -> (i32, i32) {
+            self.world.resource::<CityGraph>().pos[&self.node]
         }
     }
 
-    /// 本番の順（掴み → 見た目）で、離したら持ち上げをやめて行き先のマスに置かれる。
+    /// 運んでいる建物が、ふだんの位置からどれだけ浮くか
+    const LIFT: Vec2 = Vec2::new(0.0, city::TILE_H * 0.25);
+
+    /// 運んでいる建物は、掴んだ点を保ったままカーソルへ即時に付いてくる（docs/72 順1）。
+    ///
+    /// 絵が動くだけで、設計（`city.pos`）は離すまで変わらない。掴んだ点へ足元が飛び移らないこと
+    /// （屋根を掴んだら屋根のまま）も見る。
     #[test]
-    fn a_released_building_lands_on_its_cell() {
-        let (mut world, mut schedule, node, _home) = grabbed_and_carried(false);
-        world
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .release(MouseButton::Left);
-        schedule.run(&mut world);
+    fn a_carried_building_follows_the_point_it_was_grabbed_by() {
+        for grip in [Vec2::ZERO, Vec2::new(5.0, 20.0)] {
+            let mut c = Carrying::pressed(grip);
+            // マスの中心ではない場所も通る——マス単位で飛ぶと、中心でしか合わない
+            for by in [
+                Vec2::new(40.5, -13.25),
+                Vec2::new(97.0, 31.0),
+                Vec2::new(-20.0, 8.5),
+            ] {
+                c.move_to(c.home + grip + by);
+                let (at, want) = (c.sprite(), c.home + by + LIFT);
+                assert!(
+                    (at - want).length() < 1e-2,
+                    "掴んだ点 {grip}・動かした量 {by}: 建物が {at} にある（期待 {want}）"
+                );
+                assert_eq!(c.cell(), HOME, "離していないのに設計の座標が変わった");
+                // 止めている間に揺れない
+                c.step();
+                assert_eq!(c.sprite(), at, "カーソルを止めたのに建物が動いた");
+            }
+        }
+    }
+
+    /// 屋根を掴んで運んでも、見えている足元のマスへ置かれる（docs/72 順1）。
+    ///
+    /// カーソルの下のマスへ置くと、背の高い建物ほど、見えていた場所と違うマスへ下りる。
+    /// 光らせるマス（`hover`）と置かれるマスも同じ答えになる。
+    #[test]
+    fn a_building_grabbed_by_its_roof_lands_under_its_feet() {
+        let grip = Vec2::new(5.0, 20.0);
+        let mut c = Carrying::pressed(grip);
+        let to = city::cell_to_world(TO) + grip;
+        assert_ne!(
+            world_to_cell(to),
+            Some(TO),
+            "前提: カーソルは足元と別のマスを指している"
+        );
+        c.move_to(to);
+        assert_eq!(
+            c.world
+                .resource::<DragState>()
+                .0
+                .as_ref()
+                .and_then(|d| d.hover),
+            Some(TO),
+            "光らせるマスが足元ではない"
+        );
+        c.release();
         assert!(
-            world.resource::<DragState>().0.is_none(),
+            c.world.resource::<DragState>().0.is_none(),
             "離したのに掴んだまま"
         );
-        let cell = *world
-            .resource::<CityGraph>()
-            .pos
-            .get(&node)
-            .expect("建物が在る");
-        assert_eq!(cell, (7, 7), "指したマスへ置かれていない");
-        let at = sprite_at(&mut world);
+        assert_eq!(c.cell(), TO, "見えていた足元と違うマスへ置かれた");
+        let at = c.sprite();
         assert!(
-            (at - city::cell_to_world(cell)).length() < 1e-3,
-            "離した建物が {at} にある——置いたマス {cell:?} の位置ではない"
+            (at - city::cell_to_world(TO)).length() < 1e-3,
+            "離した建物が {at} にある——置いたマスの位置ではない"
         );
     }
 
-    /// 本番の順で、窓が開いて掴みが捨てられたら、元のマスへ下りる（取消と同じ見え方）。
+    /// 窓が開いて掴みが捨てられたら、元のマスへ下りる（取消と同じ見え方）。
     #[test]
     fn a_dropped_grab_puts_the_building_back_down() {
-        let (mut world, mut schedule, node, home) = grabbed_and_carried(false);
-        world
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        c.move_to(city::cell_to_world(TO));
+        c.world
             .resource_mut::<crate::dialogs::FrontDialog>()
             .open(crate::dialogs::FrontWindow::ConfirmRemove);
-        schedule.run(&mut world);
+        c.step();
         assert!(
-            world.resource::<DragState>().0.is_none(),
+            c.world.resource::<DragState>().0.is_none(),
             "掴みが残っている"
         );
-        assert_eq!(world.resource::<CityGraph>().pos.get(&node), Some(&(3, 3)));
-        let at = sprite_at(&mut world);
+        assert_eq!(c.cell(), HOME);
+        let at = c.sprite();
         assert!(
-            (at - home).length() < 1e-3,
-            "掴みを捨てたのに建物が {at} にある——元のマス {home} に戻っていない"
+            (at - c.home).length() < 1e-3,
+            "掴みを捨てたのに建物が {at} にある——元のマス {} に戻っていない",
+            c.home
         );
+    }
+
+    /// カーソルが画面の外へ出ている間は最後の位置に留まり、そこで離すと元のマスへ戻る。
+    #[test]
+    fn letting_go_outside_the_window_puts_the_building_back() {
+        let mut c = Carrying::pressed(Vec2::ZERO);
+        c.move_to(city::cell_to_world(TO));
+        let last = c.sprite();
+        {
+            let mut q = c.world.query::<&mut Window>();
+            q.single_mut(&mut c.world)
+                .expect("画面が1つ")
+                .set_cursor_position(None);
+        }
+        c.step();
+        assert_eq!(c.sprite(), last, "画面の外へ出たら建物が飛んだ");
+        c.release();
+        assert_eq!(c.cell(), HOME);
+        assert!((c.sprite() - c.home).length() < 1e-3);
     }
 }

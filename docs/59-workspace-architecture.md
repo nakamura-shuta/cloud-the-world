@@ -751,7 +751,7 @@ Capability化は、設計を誤るとRole enumより分かりにくい「何で�
 | ⚠️ **報せ**（`Notices`） | ⚠️ **これが「エラー・ダイアログが残る」バグの本体** |
 |---|---|
 | ⚠️ **窓5つ**（撤去・退出・Subnet 選び・論理ID・引っ越し・ネットワーク操作） | **前の盤面の `NodeId` / `LogicalId` を握っている** |
-| **映し方・掴みかけ**（`BoardView` / `CameraByRegion` / `GhostAim` / `RefusedCell` / `PickedSubnets` / `PaletteUi` / `DetailScopeUi`） | **前の盤面の座標・打った字** |
+| **映し方・掴みかけ**（`BoardView` / `CameraByRegion` / `GhostAim` / `DropForecast` / `PickedSubnets` / `PaletteUi` / `DetailScopeUi`） | **前の盤面の座標・打った字** |
 | ⚠️ **`SandboxSetup`** | ⚠️ **消さない**——**入場前に選ぶ設定**であって持ち越しではない |
 
 #### ⚠️ 3処理に分けた（**混ぜない**）

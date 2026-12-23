@@ -438,7 +438,7 @@ fn a_subnet_drop_uses_the_shape_of_the_write_target() {
     let src = std::fs::read_to_string(crate_src().join("play/placement/mod.rs"))
         .expect("play/placement/mod.rs");
     let code = code_only(&src[..test_mod_at(&src)]);
-    // 関数を先に絞る——同じ腕が拒否プレビューにも在り、ファイル全体で探すとそちらを拾う
+    // 関数を先に絞る——同じ腕が予告（`judge_place`）にも在り、ファイル全体で探すとそちらを拾う
     let body = {
         let fat = code
             .find("fn decide_into(")
@@ -465,19 +465,6 @@ fn a_subnet_drop_uses_the_shape_of_the_write_target() {
             .count(),
         1,
         "⚠️ **窓を2箇所で組み立てている**——片方だけ `groups` を渡し忘れると黙って消える"
-    );
-    // 拒否プレビューも同じ判断をする（`the_refusal_preview_reads_the_same_judgement_as_the_real_one`）——
-    // 本番が窓を開くのにプレビューが赤くすると、置けるマスが「置けない顔」になる
-    let preview = {
-        let fat = code
-            .find("pub fn watch_refused_cell(")
-            .expect("拒否プレビューが無い");
-        brace_body(&code[fat + code[fat..].find('{').expect("本体")..])
-    };
-    assert!(
-        preview.contains("band_ask("),
-        "⚠️ **プレビューが書き先の形を見ていない**——\
-         本番は窓を開くのに、マスだけ拒否の顔になる"
     );
 }
 

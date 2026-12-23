@@ -151,9 +151,8 @@ fn handle_pos(
     if !proj.is_shown(id) {
         return None;
     }
-    let cell = proj.display_pos(city, id)?;
+    let (base, _) = proj.drawn_at(city, id)?;
     let size = appearance_size(&node.service, catalog, assets);
-    let base = cell_to_world(cell);
     Some(Vec2::new(
         base.x + size.x / 2.0 + HANDLE_R * 0.5,
         base.y + size.y * 0.6,
@@ -614,9 +613,9 @@ pub(crate) fn draw_wiring_overlay(
 
     // --- 線の強調（実行中も描く）。映していない端の線は描かず、射影後の座標で描く ---
     let edge_world = |a: &NodeId, b: &NodeId| {
-        let pa = proj.display_pos(&city, *a).filter(|_| proj.is_shown(*a))?;
-        let pb = proj.display_pos(&city, *b).filter(|_| proj.is_shown(*b))?;
-        Some((cell_to_world(pa), cell_to_world(pb)))
+        let (wa, _) = proj.drawn_at(&city, *a).filter(|_| proj.is_shown(*a))?;
+        let (wb, _) = proj.drawn_at(&city, *b).filter(|_| proj.is_shown(*b))?;
+        Some((wa, wb))
     };
     if let Some((a, b)) = selected_edge.0
         && let Some((wa, wb)) = edge_world(&a, &b)
@@ -1079,6 +1078,26 @@ mod tests {
             projected.x - raw.x,
             cell_to_world((7, 0)).x - cell_to_world((1, 1)).x,
             "射影後の座標とずれている"
+        );
+    }
+
+    /// 運んでいる間も、接続の丸は建物の肩に付いている（docs/72 順1）
+    #[test]
+    fn the_handle_travels_with_the_building_being_carried() {
+        let catalog = Catalog::slice_default();
+        let assets = SpriteAssets::default();
+        let mut city = CityGraph::default();
+        let ec2 = city.graph.add_node(ServiceRef::new("ec2", "t3.micro"));
+        city.pos.insert(ec2, (4, 4));
+        let mut proj = crate::play::rendering::board_view::BoardProjection::default();
+        let resting = handle_pos(&city, &proj, &catalog, &assets, ec2).expect("ハンドルが在る");
+        let by = Vec2::new(37.5, -12.0);
+        proj.carried = Some((ec2, by));
+        let carried = handle_pos(&city, &proj, &catalog, &assets, ec2).expect("ハンドルが在る");
+        assert!(
+            (carried - resting - by).length() < 1e-3,
+            "丸が {} 動いた（建物は {by}）",
+            carried - resting
         );
     }
 

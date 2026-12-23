@@ -16,6 +16,10 @@ mod detail_layout;
 mod diagnostics;
 #[path = "dialogs.rs"]
 mod dialogs;
+#[path = "drag_feel.rs"]
+mod drag_feel;
+#[path = "drop_forecast.rs"]
+mod drop_forecast;
 #[path = "edit.rs"]
 mod edit;
 #[path = "frame_census.rs"]

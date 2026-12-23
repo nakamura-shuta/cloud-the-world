@@ -81,7 +81,7 @@ fn app_with_leftovers() -> App {
         .init_resource::<game_app::play::rendering::board_view::BoardView>()
         .init_resource::<game_app::play::rendering::board_view::CameraByRegion>()
         .init_resource::<game_app::play::placement::GhostAim>()
-        .init_resource::<game_app::play::placement::RefusedCell>()
+        .init_resource::<game_app::play::placement::DropForecast>()
         .init_resource::<game_app::play::placement::PickedSubnets>()
         .init_resource::<game_app::play::ui::hud::PaletteUi>()
         .init_resource::<game_app::play::ui::hud::DetailScopeUi>()
@@ -1362,14 +1362,17 @@ mod transient_ui {
     /// 掴みかけ・映し方が、次の Sandbox へ持ち越されない。
     #[test]
     fn re_entering_clears_the_board_view_and_half_finished_gestures() {
-        use game_app::play::placement::{GhostAim, RefusedCell};
+        use game_app::play::placement::{DropForecast, Forecast, GhostAim, Verdict};
         use game_app::play::rendering::board_view::BoardView;
         use game_app::play::ui::hud::{DetailScopeUi, PaletteUi};
         let mut app = app_with_leftovers();
         {
             let w = app.world_mut();
             w.resource_mut::<GhostAim>().0 = Some((3, 4));
-            w.resource_mut::<RefusedCell>().0 = Some(((1, 1), "置けません".into()));
+            w.resource_mut::<DropForecast>().now = Some(Forecast {
+                at: Some((1, 1)),
+                verdict: Verdict::Refused("置けません".into()),
+            });
             w.resource_mut::<PaletteUi>().filter = "lambda".into();
             w.resource_mut::<DetailScopeUi>().0 = true;
             *w.resource_mut::<BoardView>() = BoardView::Region("us-east-1".into());
@@ -1382,7 +1385,7 @@ mod transient_ui {
             "⚠️ **ゴーストの狙い先が残っている**"
         );
         assert!(
-            w.resource::<RefusedCell>().0.is_none(),
+            w.resource::<DropForecast>().now.is_none(),
             "⚠️ **断ったマスの札が残っている**"
         );
         assert!(

@@ -76,7 +76,7 @@ fn skipped(error: bevy::ecs::error::BevyError, ctx: bevy::ecs::error::ErrorConte
 }
 
 /// 飛ばしてよいのは描くだけの系統だけ——設計を書く系統が飛ばされていたら、数えた 0 は嘘になる
-fn assert_only_drawing_was_skipped() {
+pub(crate) fn assert_only_drawing_was_skipped() {
     let skipped = SKIPPED.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let unexpected: Vec<_> = skipped
         .iter()
@@ -89,13 +89,13 @@ fn assert_only_drawing_was_skipped() {
 }
 
 /// 土台の1フレーム（`hud::ui` を描く）に続けて、配線・未保存の判定・数え上げを回す
-struct Census1 {
-    hud: Hud,
+pub(crate) struct Census1 {
+    pub(crate) hud: Hud,
     schedule: Schedule,
 }
 
 impl Census1 {
-    fn new(hud: Hud) -> Self {
+    pub(crate) fn new(hud: Hud) -> Self {
         let mut schedule = Schedule::default();
         schedule.add_systems(
             (
@@ -131,7 +131,7 @@ impl Census1 {
         me
     }
 
-    fn idle(&mut self) -> Duration {
+    pub(crate) fn idle(&mut self) -> Duration {
         let start = Instant::now();
         self.hud.world_mut().run_schedule(Update);
         self.hud.frame(vec![]);
@@ -795,4 +795,254 @@ fn a_new_baseline_clears_the_mark_without_touching_the_design() {
         "起点が変わったのに判定し直していない: {c:?}"
     );
     assert!(!unsaved(&s.hud), "起点を取り直したのに未保存の印が残った");
+}
+
+// =============================================================================
+// ドラッグとドロップの時間（issue #1・docs/14 §1 の順位19）
+// =============================================================================
+
+/// VPC 1つに Subnet 4つ（2つは空）、`n` 棟のうち半分を EC2 として2つの Subnet へ、残りを外の SQS に置く。
+///
+/// 空の Subnet を入れるのが要点——席探し（`rendering::enclosures`）は空の枠があるときだけ走る。
+fn network_board(n: usize, empty: usize) -> String {
+    let mut r = vec![
+        r#""Vpc": {"Type": "AWS::EC2::VPC", "Properties": {"CidrBlock": "10.0.0.0/16"}}"#
+            .to_owned(),
+    ];
+    let subnet = |name: String, i: usize| {
+        format!(
+            r#""{name}": {{"Type": "AWS::EC2::Subnet", "Properties": {{"VpcId": {{"Ref": "Vpc"}}, "CidrBlock": "10.0.{i}.0/24"}}}}"#
+        )
+    };
+    r.extend((0..2).map(|i| subnet(format!("Used{i}"), i)));
+    r.extend((0..empty).map(|i| subnet(format!("Empty{i}"), 10 + i)));
+    for i in 0..n / 2 {
+        r.push(format!(
+            r#""Web{i}": {{"Type": "AWS::EC2::Instance", "Properties": {{"InstanceType": "t3.micro", "SubnetId": {{"Ref": "Used{}"}}}}}}"#,
+            i % 2
+        ));
+    }
+    r.extend(
+        (0..n - n / 2)
+            .map(|i| format!(r#""Queue{i}": {{"Type": "AWS::SQS::Queue", "Properties": {{}}}}"#)),
+    );
+    format!(r#"{{"Resources": {{{}}}}}"#, r.join(","))
+}
+
+/// 中央値・p95・p99・最大（ミリ秒）と、60fps の1フレーム（16.67ms）を超えた数
+fn spread(label: &str, mut v: Vec<Duration>) {
+    v.sort();
+    let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize].as_secs_f64() * 1000.0;
+    let over = v.iter().filter(|d| d.as_secs_f64() > 1.0 / 60.0).count();
+    eprintln!(
+        "SPREAD {label}: n={} | 中央値={:.2} p95={:.2} p99={:.2} 最大={:.2} ms | 16.67ms超={over}",
+        v.len(),
+        at(0.5),
+        at(0.95),
+        at(0.99),
+        at(1.0),
+    );
+}
+
+/// 盤面全体が映る窓とカメラ。カーソルは `point` で動かす
+pub(crate) fn spawn_window(world: &mut World) {
+    world.spawn(Window {
+        resolution: bevy::window::WindowResolution::new(2400, 1400),
+        ..default()
+    });
+    let mut camera = Camera::default();
+    camera.computed.target_info = Some(bevy::camera::RenderTargetInfo {
+        physical_size: UVec2::new(2400, 1400),
+        scale_factor: 1.0,
+    });
+    camera.computed.clip_from_view =
+        Mat4::orthographic_rh(-1200.0, 1200.0, -700.0, 700.0, -1000.0, 1000.0);
+    world.spawn((Camera2d, camera, GlobalTransform::default()));
+}
+
+fn point(world: &mut World, cell: (i32, i32)) {
+    point_at(world, game_app::play::design::city::cell_to_world(cell));
+}
+
+/// カーソルをワールドの `at` に合わせる（[`spawn_window`] の窓とカメラで）
+pub(crate) fn point_at(world: &mut World, at: Vec2) {
+    let mut q = world.query::<&mut Window>();
+    q.single_mut(world)
+        .expect("窓が1つ")
+        .set_cursor_position(Some(Vec2::new(at.x + 1200.0, 700.0 - at.y)));
+}
+
+pub(crate) fn press(world: &mut World, down: bool) {
+    let mut b = world.resource_mut::<ButtonInput<MouseButton>>();
+    b.clear();
+    if down {
+        b.press(MouseButton::Left);
+        b.clear();
+    } else {
+        b.release(MouseButton::Left);
+    }
+}
+
+#[test]
+#[ignore = "測定（issue #1）。--ignored で回す"]
+fn drag_census() {
+    use game_app::play::design::city::{GRID_H, GRID_W, cell_to_world};
+    use game_app::play::placement::{DragInfo, DragState, DropForecast, forecast_drop};
+    use game_app::play::rendering::{board_view::BoardProjection, enclosures};
+
+    // 最後の2つは線あり——運んでいる建物の線は、動くたびに引き直す
+    for (n, empty, wired) in [
+        (10, 0, false),
+        (10, 2, false),
+        (30, 0, false),
+        (30, 2, false),
+        (100, 0, false),
+        (100, 2, false),
+        (30, 2, true),
+        (100, 2, true),
+    ] {
+        let mut h = Hud::sandbox();
+        h.import(&format!("drag-{n}-{empty}"), &network_board(n, empty));
+        if wired {
+            let mut city = h.world_mut().resource_mut::<CityGraph>();
+            let ids: Vec<_> = city.graph.nodes().iter().map(|n| n.id).collect();
+            for w in ids.windows(2) {
+                assert!(city.graph.connect(w[0], w[1]), "前提: 線を足せる");
+            }
+        }
+        spawn_window(h.world_mut());
+        let mut s = Census1::new(h);
+        let lines = if wired { "・線あり" } else { "" };
+        let name = format!("{n}棟・空のSubnet {empty}{lines}");
+        let nodes = s.hud.world().resource::<CityGraph>().graph.nodes().len();
+        assert_eq!(nodes, n, "前提: 全部取り込めた");
+
+        spread(
+            &format!("{name}・無操作"),
+            (0..60).map(|_| s.idle()).collect(),
+        );
+
+        // 枠の導出1回ぶん（描く側・名前・可否の判定がそれぞれ呼ぶ）
+        let one: Vec<Duration> = (0..30)
+            .map(|_| {
+                let w = s.hud.world();
+                let t = Instant::now();
+                std::hint::black_box(enclosures::current(
+                    w.resource::<CityGraph>(),
+                    w.resource::<BoardProjection>(),
+                    w.resource::<IaCState>(),
+                ));
+                t.elapsed()
+            })
+            .collect();
+        spread(&format!("{name}・枠の導出1回"), one);
+
+        // EC2 を掴んで、盤面を斜めに撫でる
+        let (node, home) = {
+            let c = s.hud.world().resource::<CityGraph>();
+            let id = c
+                .graph
+                .nodes()
+                .iter()
+                .find(|x| x.service.service == "ec2")
+                .expect("EC2 が在る")
+                .id;
+            (id, c.pos[&id])
+        };
+        let grab = |s: &mut Census1| {
+            s.hud.world_mut().insert_resource(DragState(Some(DragInfo {
+                id: node,
+                from_cell: home,
+                press_world: cell_to_world(home),
+                foot: cell_to_world(home),
+                pointer: cell_to_world(home),
+                dragging: false,
+                hover: None,
+            })));
+            press(s.hud.world_mut(), true);
+        };
+        let path: Vec<(i32, i32)> = (0..120)
+            .map(|i| ((i * 5) % GRID_W, (i * 7 / 5) % GRID_H))
+            .collect();
+        grab(&mut s);
+        *s.hud.world_mut().resource_mut::<Census>() = Census::default();
+        let (mut red, mut hovered) = (0, 0);
+        let drag: Vec<Duration> = path
+            .iter()
+            .map(|&c| {
+                point(s.hud.world_mut(), c);
+                let t = s.idle();
+                let w = s.hud.world();
+                red += usize::from(w.resource::<DropForecast>().is_refused());
+                hovered += usize::from(
+                    w.resource::<DragState>().0.as_ref().and_then(|d| d.hover) == Some(c),
+                );
+                t
+            })
+            .collect();
+        assert!(hovered > 100, "カーソルを追えていない: {hovered}/120");
+        let c = *s.hud.world().resource::<Census>();
+        spread(
+            &format!(
+                "{name}・毎フレーム別のマスへドラッグ中（赤 {red}/120・配線の作り直し {}）",
+                c.edges_rebuilt
+            ),
+            drag,
+        );
+
+        // 上は毎フレーム別のマスへ飛ぶ道筋（いちばん重い）。ふだんは、1マスの中で何フレームも動かす
+        let within: Vec<Duration> = (0..60)
+            .map(|i| {
+                let at = cell_to_world(path[7]) + Vec2::new((i % 12) as f32 - 6.0, 0.0);
+                point_at(s.hud.world_mut(), at);
+                s.idle()
+            })
+            .skip(1)
+            .collect();
+        spread(&format!("{name}・同じマスの中でドラッグ中"), within);
+
+        // 可否の判定1回ぶん
+        let judge: Vec<Duration> = path
+            .iter()
+            .take(40)
+            .map(|&c| {
+                if let Some(d) = s.hud.world_mut().resource_mut::<DragState>().0.as_mut() {
+                    d.hover = Some(c);
+                }
+                let t = Instant::now();
+                s.hud.run(forecast_drop);
+                t.elapsed()
+            })
+            .collect();
+        spread(&format!("{name}・可否の判定1回"), judge);
+
+        // 離したフレーム。元のマスへ戻してから次を試す（確認の窓が開いたら捨てる）
+        let mut moved = 0;
+        let drops: Vec<Duration> = path
+            .iter()
+            .take(40)
+            .map(|&c| {
+                grab(&mut s);
+                point(s.hud.world_mut(), c);
+                s.idle();
+                press(s.hud.world_mut(), false);
+                let t = s.idle();
+                press(s.hud.world_mut(), false);
+                let w = s.hud.world_mut();
+                moved += usize::from(w.resource::<CityGraph>().pos[&node] != home);
+                w.insert_resource(game_app::dialogs::FrontDialog::default());
+                w.insert_resource(
+                    game_app::play::placement::subnet_move_window::PendingSubnetMove::default(),
+                );
+                game_app::play::project::apply_move(&mut w.resource_mut::<CityGraph>(), node, home);
+                s.idle();
+                t
+            })
+            .collect();
+        spread(
+            &format!("{name}・離したフレーム（移った {moved}/40）"),
+            drops,
+        );
+    }
+    assert_only_drawing_was_skipped();
 }

@@ -158,6 +158,66 @@ fn the_building_sprite_is_placed_after_the_grab_is_handled() {
         .expect("プレイ層の Update が組めない（順序の輪か、引数の衝突 B0002）");
 }
 
+/// 運んでいる建物と、それに付く物は、同じフレームの掴みを映す（docs/72 順1）。
+///
+/// 掴み → 射影（`project`）→ 描く、の順。どれかが先に走ると、その絵だけ1フレーム遅れて
+/// カーソルや建物を追いかける。
+#[test]
+fn everything_on_a_carried_building_is_drawn_from_this_frames_grab() {
+    let (_, schedule) = play_update_schedule();
+    let project = "game_app::play::rendering::board_view::project";
+    assert!(
+        is_ordered_before(
+            &schedule,
+            "game_app::play::placement::drag_and_select",
+            project
+        ),
+        "掴みより先に射影が走りうる——建物がカーソルに1フレーム遅れる"
+    );
+    let late: Vec<_> = [
+        "game_app::play::rendering::buildings::refresh_node_appearance",
+        "game_app::play::rendering::buildings::sync_gate_sprites",
+        "game_app::play::rendering::buildings::sync_unconnected_badges",
+        "game_app::play::rendering::buildings::sync_permission_badges",
+        "game_app::play::rendering::traffic::rebuild_edges",
+        "game_app::play::input::wiring::draw_wiring_overlay",
+    ]
+    .into_iter()
+    .filter(|draw| !is_ordered_before(&schedule, project, draw))
+    .collect();
+    assert!(late.is_empty(), "射影より先に描きうる: {late:?}");
+}
+
+/// 予告は、このフレームの狙いから出して、このフレームの枠に描く（docs/72 順2）。
+///
+/// 先に走ると、1つ前のマスの答え（置ける・断られる）を、いま指しているマスのつもりで見せる。
+#[test]
+fn the_forecast_reads_this_frames_aim_and_is_drawn_in_the_same_frame() {
+    let (_, schedule) = play_update_schedule();
+    let forecast = "game_app::play::placement::forecast_drop";
+    let early: Vec<_> = [
+        "game_app::play::placement::drag_and_select",
+        "game_app::play::placement::drop_lost_grab",
+        "game_app::play::placement::update_ghost",
+        "game_app::play::rendering::board_view::project",
+    ]
+    .into_iter()
+    .filter(|aim| !is_ordered_before(&schedule, aim, forecast))
+    .collect();
+    assert!(
+        early.is_empty(),
+        "狙いが決まる前に予告を出しうる: {early:?}"
+    );
+    assert!(
+        is_ordered_before(
+            &schedule,
+            forecast,
+            "game_app::play::rendering::enclosures::draw_enclosures"
+        ),
+        "予告より先に枠を描きうる"
+    );
+}
+
 /// 本物の `PlayPlugin` を載せただけの `App`（スケジュールは組まない——登録を見るため）
 fn real_play_plugin() -> App {
     let mut app = App::new();

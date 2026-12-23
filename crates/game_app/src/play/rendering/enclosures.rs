@@ -837,7 +837,7 @@ pub fn draw_enclosures(
     iac: Res<crate::play::design::document::IaCState>,
     drag: Res<crate::play::placement::DragState>,
     aim: Res<crate::play::placement::GhostAim>,
-    refused: Res<crate::play::placement::RefusedCell>,
+    forecast: Res<crate::play::placement::DropForecast>,
 ) {
     for e in &existing {
         commands.entity(e).despawn();
@@ -847,7 +847,7 @@ pub fn draw_enclosures(
     }
     let shown = current(&city, &proj, &iac);
     // 断られるマスでは、落とし先の強調を出さない（docs/39 §4 の C）
-    let is_refused = refused.0.is_some();
+    let is_refused = forecast.is_refused();
     // 落ちる先の枠を光らせる（docs/28 §4.2.2）——落とし先の判定と同じ `subnet_at` から引く
     let target = allowed(is_refused, {
         drag.0
@@ -865,11 +865,16 @@ pub fn draw_enclosures(
             )
     });
 
-    // 断られるマスを赤く縁取る（docs/39 §4 の C）——文言は落とした後にしか出ないので、押す前に分かるように
-    if let Some((at, _)) = &refused.0 {
-        let c = corners(CellRect::cell(*at));
+    // 下りるマスを縁取る——断られるなら赤（docs/39 §4 の C）、それ以外は落とし先の白（docs/72 順2）。
+    // これから置くときの白は要らない（ゴーストがそのマスに出ている）
+    let carrying = drag.0.as_ref().is_some_and(|d| d.dragging);
+    if let Some(at) = forecast.now.as_ref().and_then(|f| f.at)
+        && (is_refused || carrying)
+    {
+        let color = if is_refused { REFUSED } else { HIGHLIGHT };
+        let c = corners(CellRect::cell(at));
         for i in 0..4 {
-            commands.spawn(line_sprite(c[i], c[(i + 1) % 4], REFUSED));
+            commands.spawn(line_sprite(c[i], c[(i + 1) % 4], color));
         }
     }
 
@@ -970,7 +975,7 @@ pub fn draw_enclosure_labels(
     proj: Res<crate::play::rendering::board_view::BoardProjection>,
     iac: Res<crate::play::design::document::IaCState>,
     aim: Res<crate::play::placement::GhostAim>,
-    refused: Res<crate::play::placement::RefusedCell>,
+    forecast: Res<crate::play::placement::DropForecast>,
     camera: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     panels: Res<crate::play::input::gesture::UiPanels>,
 ) -> Result {
@@ -986,7 +991,7 @@ pub fn draw_enclosure_labels(
     }
     // 枠を光らせる側と同じ1本を読み、断られるマスでは「・ここに配置」を出さない（docs/39 §4 の C）
     let placing = allowed(
-        refused.0.is_some(),
+        forecast.is_refused(),
         placing_into(&shown, &enclosures_of(iac.resources()), &aim),
     );
     // 置き場所は `enclosure_labels::place` が決める——ここで重なりを計算すると、判定が2か所になる

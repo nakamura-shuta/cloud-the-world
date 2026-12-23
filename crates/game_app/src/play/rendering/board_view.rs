@@ -56,6 +56,12 @@ pub struct BoardProjection {
     /// `display` と混ぜない——あちらは囲いの枠も読むので、混ぜると確認中に枠が動く
     /// （[`Self::enclosure_cell`]）。
     pub pending_move: Option<(NodeId, (i32, i32))>,
+    /// 運んでいる建物と、置き場所からのずれ（docs/72 順1）。元は
+    /// [`DragState::carried`](crate::play::placement::DragState::carried)。
+    ///
+    /// 絵を描く位置（[`Self::drawn_at`]）だけに効く。マスの答え（[`Self::display_pos`]）と
+    /// 囲いの枠には混ぜない——設計は離すまで変わらず、落とし先は動かす前の枠から決める。
+    pub carried: Option<(NodeId, Vec2)>,
 }
 
 impl BoardProjection {
@@ -72,6 +78,21 @@ impl BoardProjection {
             Some((node, cell)) if node == id => Some(cell),
             _ => Some(base),
         }
+    }
+
+    /// 建物の絵の足元と、奥行きの z（docs/72 順1）。運んでいる間はカーソルに付いて動く。
+    ///
+    /// 建物・それに付く印と門・配線の端・接続の丸は、全部ここを読む——別々に求めると、
+    /// 運んでいる間に印や線だけが元のマスに残る。
+    pub fn drawn_at(&self, city: &CityGraph, id: NodeId) -> Option<(Vec2, f32)> {
+        use crate::play::design::city::{GRID_H, GRID_W, cell_to_world, depth_z};
+        let cell = self.display_pos(city, id)?;
+        let base = cell_to_world(cell);
+        Some(match self.carried {
+            // どのマスの建物よりも手前——奥から手前へ運ぶと、他の建物の後ろへ隠れてしまう
+            Some((node, by)) if node == id => (base + by, depth_z((GRID_W, GRID_H))),
+            _ => (base, depth_z(cell)),
+        })
     }
 
     /// 囲いの枠を描くための位置。仮位置は混ぜない（docs/59 §18.6）——確認の最中に枠が動くと、
@@ -238,6 +259,8 @@ pub fn project(
     catalog: Res<crate::content::CatalogRes>,
     // 確認待ちの仮位置（docs/59 §18.6）——UI 状態から UI 状態へ
     pending_move: Res<crate::play::placement::subnet_move_window::PendingSubnetMove>,
+    // 運んでいる建物（docs/72 順1）
+    drag: Res<crate::play::placement::DragState>,
 ) {
     // 詳細は「その地域だけ」を映す（docs/28 §1）。`NodeId` の集合にするのは、
     // 当たり判定がカタログを受け取っていないため
@@ -256,6 +279,11 @@ pub fn project(
     let pending = pending_move.0.as_ref().map(|p| (p.node, p.to_cell));
     if proj.pending_move != pending {
         proj.pending_move = pending;
+    }
+
+    let carried = drag.carried();
+    if proj.carried != carried {
+        proj.carried = carried;
     }
 }
 
@@ -454,13 +482,12 @@ pub(crate) fn crossing_stub(
         return None; // どちらも見えている（地面の中）か、どちらも見えていない
     }
     let (near, far) = if shown_a { (a, b) } else { (b, a) };
-    let (Some(pn), Some(pf)) = (proj.display_pos(city, near), proj.display_pos(city, far)) else {
+    let (Some((near_at, _)), Some((far_at, _))) =
+        (proj.drawn_at(city, near), proj.drawn_at(city, far))
+    else {
         return None;
     };
-    let stub = Stub::new(
-        crate::play::design::city::cell_to_world(pn),
-        crate::play::design::city::cell_to_world(pf),
-    );
+    let stub = Stub::new(near_at, far_at);
     // 相手のリージョン。Global なら `None`（地名を出さない）
     Some((
         stub,
@@ -904,6 +931,12 @@ mod tests {
         // どちらの向きから訊いても同じ端（見えている側が始点）
         let (flipped, _) = crossing_stub(&city, &proj, &catalog, there, here).expect("外へ出る線");
         assert_eq!(flipped, stub, "辺の向きで端が変わる");
+
+        // 運んでいる間は、始点が建物に付いて動く（docs/72 順1）
+        let by = Vec2::new(40.0, -7.5);
+        proj.carried = Some((here, by));
+        let (carried, _) = crossing_stub(&city, &proj, &catalog, here, there).expect("外へ出る線");
+        assert_eq!(carried.from, stub.from + by, "線の始点が建物に付いてこない");
     }
 
     /// Global へ向かう線は「外へ出る線」ではない（docs/28 §1.8。帯に出ている）。

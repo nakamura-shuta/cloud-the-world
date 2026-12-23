@@ -264,7 +264,9 @@ pub fn edge_plan(
     let mut out = Vec::new();
     for (a, b) in city.graph.edges() {
         // 射影を通す（docs/28 §1.8）——Global は帯へ出るので、正本の座標だと建物と線がずれる
-        let (Some(pa), Some(pb)) = (proj.display_pos(city, *a), proj.display_pos(city, *b)) else {
+        // 運んでいる建物に付いた端は、建物と一緒に動く（docs/72 順1）
+        let (Some((wa, _)), Some((wb, _))) = (proj.drawn_at(city, *a), proj.drawn_at(city, *b))
+        else {
             continue;
         };
         // 映していない側へ伸びる線は「端」で止める（docs/28 §1.5）——消すと「外と繋がっていない」に見え、
@@ -279,10 +281,7 @@ pub fn edge_plan(
         let (from, delta) =
             match crate::play::rendering::board_view::crossing_stub(city, proj, catalog, *a, *b) {
                 Some((stub, _)) => (stub.from, stub.tip - stub.from),
-                None => {
-                    let (wa, wb) = (cell_to_world(pa), cell_to_world(pb));
-                    (wa, wb - wa)
-                }
+                None => (wa, wb - wa),
             };
         // 判断は `wiring::is_event_edge` の1本（docs/41 §5-4）——組を書き写すと破線にならない辺ができる
         let look = match (

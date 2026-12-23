@@ -255,47 +255,28 @@ pub fn sync_node_sprites(
     }
 }
 
-/// 掴んでいる建物だけ、少し持ち上げる（docs/62 §2.1）——ゴーストは掴んでいる間は出ないので、
-/// これが無いと運んでいる間に画面が何も変わらない。
-///
-/// - 半透明（番人 `a_building_sprite_is_never_made_see_through`）も色（`UnconnectedBadge` の理由）も
-///   使えない。位置なら毎回絶対値で置き直すので、何度当てても同じ所に来る。
-/// - 持ち上げるのは自分のマスの上で、指しているマスへは動かさない——正本（`city.pos`）は離すまで
-///   変わらないので、先に動かすと画面と正本が食い違う（`an_open_dialog_blocks_the_board_and_drops_the_grab`）。
-/// - z は変えない——上げると自分の印（未接続・権限・門）を覆う。上へ動かすのは手前の建物から
-///   離れる向きなので、前後関係は壊れない。
-fn grab_lift(drag: &crate::play::placement::DragState, id: NodeId) -> f32 {
-    // `dragging` が立つまでは上げない——押しただけで上げると、クリックのたびに建物が跳ねる
-    match drag.0.as_ref() {
-        Some(info) if info.dragging && info.id == id => TILE_H * 0.25,
-        _ => 0.0,
-    }
-}
-
 /// 位置・外観の変更（ドラッグ移動・バリアント変更・盤面の作り直し）をスプライトへ反映する。
 ///
-/// 建物の絵の位置を書くのはこの系統だけ（docs/71 R2-1）——掴みの系統は `DragState` を変えるだけ。
+/// 建物の絵の位置を書くのはこの系統だけ（docs/71 R2-1）——掴みの系統は `DragState` を変えるだけで、
+/// 運んでいる位置は射影（`BoardProjection::drawn_at`）から読む（docs/72 順1）。
 ///
-/// 盤面・射影・掴みのどれかが変わったときだけ走る（docs/71 R4-1）。掴みを見ないと、
-/// 離した後も建物が持ち上がったまま残る。
+/// 盤面か射影が変わったときだけ走る（docs/71 R4-1）。
 pub fn refresh_node_appearance(
     city: Res<CityGraph>,
     proj: Res<crate::play::rendering::board_view::BoardProjection>,
     catalog: Res<CatalogRes>,
     assets: Res<SpriteAssets>,
-    drag: Res<crate::play::placement::DragState>,
     mut nodes: Query<(&NodeSprite, &mut Sprite, &mut Transform)>,
 ) {
-    if !city.is_changed() && !drag.is_changed() && !proj.is_changed() {
+    if !city.is_changed() && !proj.is_changed() {
         return;
     }
     for (marker, mut sprite, mut transform) in &mut nodes {
         let Some(node) = city.graph.node(marker.0) else {
             continue;
         };
-        if let Some(cell) = proj.display_pos(&city, marker.0) {
-            let pos = cell_to_world(cell) + Vec2::Y * grab_lift(&drag, marker.0);
-            transform.translation = pos.extend(depth_z(cell));
+        if let Some((at, z)) = proj.drawn_at(&city, marker.0) {
+            transform.translation = at.extend(z);
         }
         sprite.custom_size = Some(appearance_size(&node.service, &catalog.0, &assets));
         // ミッション切替ではNodeIdが再利用されスプライトが別サービスに変わるため、
@@ -334,10 +315,10 @@ fn unconnected_badge_visual() -> (Color, Vec2) {
 }
 
 /// 建物の右肩に置く（門＝タイル前端の下側と重ならない）。
-fn unconnected_badge_transform(cell: (i32, i32)) -> Transform {
-    let pos = cell_to_world(cell) + Vec2::new(TILE_W * 0.24, TILE_H * 0.62);
-    // 建物（`depth_z(cell)`）より手前——後ろに置くと隠れる
-    Transform::from_translation(pos.extend(depth_z(cell) + 0.02))
+fn unconnected_badge_transform((at, z): (Vec2, f32)) -> Transform {
+    let pos = at + Vec2::new(TILE_W * 0.24, TILE_H * 0.62);
+    // 建物（`z`）より手前——後ろに置くと隠れる
+    Transform::from_translation(pos.extend(z + 0.02))
 }
 
 /// このノードにいまバッジが要るか（純関数）。
@@ -370,13 +351,13 @@ pub fn sync_unconnected_badges(
     let mut seen: Vec<NodeId> = Vec::new();
     for (entity, marker, mut sprite, mut transform) in &mut existing {
         // 消す条件は3つ——居なくなった／映していない／繋がった（`badge_wanted`）
-        match proj.display_pos(&city, marker.0) {
-            Some(cell) if badge_wanted(&city, &proj, marker.0) => {
+        match proj.drawn_at(&city, marker.0) {
+            Some(at) if badge_wanted(&city, &proj, marker.0) => {
                 seen.push(marker.0);
                 let (color, size) = unconnected_badge_visual();
                 sprite.color = color;
                 sprite.custom_size = Some(size);
-                *transform = unconnected_badge_transform(cell);
+                *transform = unconnected_badge_transform(at);
             }
             _ => commands.entity(entity).despawn(),
         }
@@ -386,7 +367,7 @@ pub fn sync_unconnected_badges(
         if seen.contains(&node.id) || !badge_wanted(&city, &proj, node.id) {
             continue;
         }
-        let Some(cell) = proj.display_pos(&city, node.id) else {
+        let Some(at) = proj.drawn_at(&city, node.id) else {
             continue;
         };
         let (color, size) = unconnected_badge_visual();
@@ -398,7 +379,7 @@ pub fn sync_unconnected_badges(
                 custom_size: Some(size),
                 ..default()
             },
-            unconnected_badge_transform(cell),
+            unconnected_badge_transform(at),
         ));
     }
 }
@@ -429,10 +410,10 @@ const PERMISSION_BADGE_SPRITE: &str = "badge_key_blocked";
 ///
 /// 絵は建物に食い込む大きさなので、未接続の点より外へ寄せる。建物の高さはまちまちなので
 /// タイル基準で横に半タイル近く出す（どの背丈でも輪郭から外れ、隣のマスには入らない）。
-fn permission_badge_transform(cell: (i32, i32)) -> Transform {
-    let pos = cell_to_world(cell) + Vec2::new(-TILE_W * 0.46, TILE_H * 0.95);
+fn permission_badge_transform((at, z): (Vec2, f32)) -> Transform {
+    let pos = at + Vec2::new(-TILE_W * 0.46, TILE_H * 0.95);
     // 建物より手前（未接続の印と同じ理由）
-    Transform::from_translation(pos.extend(depth_z(cell) + 0.02))
+    Transform::from_translation(pos.extend(z + 0.02))
 }
 
 /// このノードにいま印が要るか（純関数）。
@@ -522,11 +503,11 @@ pub fn sync_permission_badges(
     };
     let mut seen: Vec<NodeId> = Vec::new();
     for (entity, marker, mut sprite, mut transform) in &mut existing {
-        match proj.display_pos(&city, marker.0) {
-            Some(cell) if permission_badge_wanted(&city, &proj, &iac, marker.0) => {
+        match proj.drawn_at(&city, marker.0) {
+            Some(at) if permission_badge_wanted(&city, &proj, &iac, marker.0) => {
                 seen.push(marker.0);
                 dress(&mut sprite);
-                *transform = permission_badge_transform(cell);
+                *transform = permission_badge_transform(at);
             }
             _ => commands.entity(entity).despawn(),
         }
@@ -538,7 +519,7 @@ pub fn sync_permission_badges(
         if !permission_badge_wanted(&city, &proj, &iac, node.id) {
             continue;
         }
-        let Some(cell) = proj.display_pos(&city, node.id) else {
+        let Some(at) = proj.drawn_at(&city, node.id) else {
             continue;
         };
         let mut sprite = Sprite::default();
@@ -547,7 +528,7 @@ pub fn sync_permission_badges(
             crate::play::PlayScene,
             PermissionBadge(node.id),
             sprite,
-            permission_badge_transform(cell),
+            permission_badge_transform(at),
         ));
     }
 }
@@ -566,9 +547,9 @@ fn gate_visual(open: bool) -> (Color, Vec2) {
     }
 }
 
-fn gate_transform(cell: (i32, i32)) -> Transform {
-    let pos = cell_to_world(cell) + Vec2::new(0.0, -TILE_H * 0.38);
-    Transform::from_translation(pos.extend(depth_z(cell) + 0.005))
+fn gate_transform((at, z): (Vec2, f32)) -> Transform {
+    let pos = at + Vec2::new(0.0, -TILE_H * 0.38);
+    Transform::from_translation(pos.extend(z + 0.005))
 }
 
 pub fn sync_gate_sprites(
@@ -582,13 +563,13 @@ pub fn sync_gate_sprites(
     }
     let mut seen: Vec<NodeId> = Vec::new();
     for (entity, marker, mut sprite, mut transform) in &mut existing {
-        match (city.graph.node(marker.0), proj.display_pos(&city, marker.0)) {
-            (Some(node), Some(cell)) => {
+        match (city.graph.node(marker.0), proj.drawn_at(&city, marker.0)) {
+            (Some(node), Some(at)) => {
                 seen.push(marker.0);
                 let (color, size) = gate_visual(node.gate_open);
                 sprite.color = color;
                 sprite.custom_size = Some(size);
-                *transform = gate_transform(cell);
+                *transform = gate_transform(at);
             }
             _ => commands.entity(entity).despawn(),
         }
@@ -597,7 +578,7 @@ pub fn sync_gate_sprites(
         if seen.contains(&node.id) {
             continue;
         }
-        let Some(cell) = proj.display_pos(&city, node.id) else {
+        let Some(at) = proj.drawn_at(&city, node.id) else {
             continue;
         };
         let (color, size) = gate_visual(node.gate_open);
@@ -609,7 +590,7 @@ pub fn sync_gate_sprites(
                 custom_size: Some(size),
                 ..default()
             },
-            gate_transform(cell),
+            gate_transform(at),
         ));
     }
 }
@@ -1067,8 +1048,12 @@ mod tests {
     #[test]
     fn the_two_badges_sit_on_opposite_shoulders() {
         let cell = (3, 4);
-        let permission = permission_badge_transform(cell).translation.x;
-        let unconnected = unconnected_badge_transform(cell).translation.x;
+        let permission = permission_badge_transform((cell_to_world(cell), depth_z(cell)))
+            .translation
+            .x;
+        let unconnected = unconnected_badge_transform((cell_to_world(cell), depth_z(cell)))
+            .translation
+            .x;
         let base = cell_to_world(cell).x;
         assert!(permission < base, "権限の印が左肩に無い");
         assert!(unconnected > base, "未接続の印が右肩に無い");
@@ -1082,8 +1067,12 @@ mod tests {
             "権限の印が未接続の点より内側に在る（建物に食い込む）"
         );
         // 上へも寄せる——横だけでは背の低い建物（Lambda 48）で重なる
-        let permission_y = permission_badge_transform(cell).translation.y;
-        let unconnected_y = unconnected_badge_transform(cell).translation.y;
+        let permission_y = permission_badge_transform((cell_to_world(cell), depth_z(cell)))
+            .translation
+            .y;
+        let unconnected_y = unconnected_badge_transform((cell_to_world(cell), depth_z(cell)))
+            .translation
+            .y;
         assert!(
             permission_y > unconnected_y,
             "権限の印が未接続の点より下に在る（建物に食い込む）"
@@ -1132,107 +1121,6 @@ mod tests {
         assert!(
             checked >= 10,
             "見た絵が {checked} 枚しかない（置き場所が変わった？）"
-        );
-    }
-
-    // =========================================================================
-    // 掴んでいることが見た目で分かる（docs/62 §2.1）
-    // =========================================================================
-
-    use crate::play::placement::{DragInfo, DragState};
-
-    fn grabbing(id: NodeId, dragging: bool) -> DragState {
-        DragState(Some(DragInfo {
-            id,
-            from_cell: (3, 3),
-            press_world: Vec2::ZERO,
-            dragging,
-            hover: Some((5, 5)),
-        }))
-    }
-
-    /// 上がるのは掴んでいる1台だけ。押しただけ（`DRAG_THRESHOLD` 未満で `dragging` が立たない）
-    /// では上げない——上げると、クリックのたびに建物が跳ねる。
-    #[test]
-    fn only_the_building_in_hand_is_lifted() {
-        let a = NodeId(1);
-        let b = NodeId(2);
-
-        // 誰も掴んでいない
-        let idle = DragState(None);
-        assert_eq!(grab_lift(&idle, a), 0.0, "掴んでいないのに上がっている");
-
-        // 押しただけ（しきい値未満）
-        let pressed = grabbing(a, false);
-        assert_eq!(
-            grab_lift(&pressed, a),
-            0.0,
-            "押しただけで上がった——クリックのたびに建物が跳ねる"
-        );
-
-        // 掴んで動かしている
-        let held = grabbing(a, true);
-        assert!(
-            grab_lift(&held, a) > 0.0,
-            "掴んでいるのに上がらない——画面で見分けが付かない（docs/62 §2.1）"
-        );
-        assert_eq!(
-            grab_lift(&held, b),
-            0.0,
-            "掴んでいない建物まで上がった——どれを持っているか分からない"
-        );
-    }
-
-    /// 本物の `World` で、上げて・戻すところまで回す（docs/62 §2.1）——`refresh_node_appearance` は
-    /// 変化が無いと早期 return するので、掴みの変化を見ていないと盤面を触るまで浮いたまま戻らない。
-    #[test]
-    fn the_building_comes_back_down_when_it_is_let_go() {
-        let mut world = World::new();
-        world.insert_resource(bevy::ecs::error::FallbackErrorHandler(
-            bevy::ecs::error::panic,
-        ));
-        let mut city = CityGraph::default();
-        let id = city.graph.add_node(ServiceRef::new("ec2", "t3.micro"));
-        city.pos.insert(id, (3, 3));
-        world.insert_resource(city);
-        world.insert_resource(crate::play::rendering::board_view::BoardProjection::default());
-        world.insert_resource(CatalogRes(Catalog::slice_default()));
-        world.insert_resource(SpriteAssets::default());
-        world.insert_resource(DragState(None));
-        world.spawn((NodeSprite(id), Sprite::default(), Transform::default()));
-
-        let mut schedule = bevy::ecs::schedule::Schedule::default();
-        schedule.add_systems(refresh_node_appearance);
-
-        let y_of = |w: &mut World| {
-            w.query::<(&NodeSprite, &Transform)>()
-                .iter(w)
-                .find(|(m, _)| m.0 == id)
-                .map(|(_, t)| t.translation.y)
-                .expect("建物のスプライトが居る")
-        };
-
-        // ① 置いてあるだけ——ここが基準
-        schedule.run(&mut world);
-        let resting = y_of(&mut world);
-
-        // ② 掴む——盤面（正本）は変えない
-        world.insert_resource(grabbing(id, true));
-        schedule.run(&mut world);
-        let lifted = y_of(&mut world);
-        assert!(
-            lifted > resting,
-            "掴んでも建物が動かない（{resting} → {lifted}）——\
-             ⛔ **盤面が変わっていないと早期 return していないか**"
-        );
-
-        // ③ 離す——ここでも盤面は変えない（同じマスへ戻した場合）
-        world.insert_resource(DragState(None));
-        schedule.run(&mut world);
-        let dropped = y_of(&mut world);
-        assert_eq!(
-            dropped, resting,
-            "離したのに建物が浮いたまま——盤面を触るまで戻らない"
         );
     }
 }

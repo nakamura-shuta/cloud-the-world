@@ -677,42 +677,6 @@ fn placing_reads_only_the_drop_target() {
     );
 }
 
-/// 落とし先は「動かす前」に決める（docs/28 §4.2.2）。
-///
-/// `city.pos` を書き換えてから決め直すと、掴んだ建物の枠が一緒に動いて「自分の Subnet の中に居る」ことに
-/// なり、確認が出ない（Public → Private のドラッグで枠が動くだけになった）。拒否・幾何・確認の3つの判定は
-/// 同じ答えを読む。
-#[test]
-fn the_drop_target_is_decided_before_the_board_moves() {
-    let src = std::fs::read_to_string(crate_src().join("play/placement/mod.rs"))
-        .expect("play/placement/mod.rs");
-    let src = &src[..test_mod_at(&src)];
-    let at = src
-        .find("if buttons.just_released(MouseButton::Left)")
-        .expect("離したときの処理が無い");
-    // その関数の中だけを見る——範囲が広すぎると、別のシステムが `subnet_at` を呼んだだけで落ちる
-    // （`watch_refused_cell` は動かす前の盤面を見る予告で、この危険とは別物）
-    let body = &src[at..];
-    let end = body.find("\npub fn ").unwrap_or(body.len());
-    let body = &body[..end];
-
-    let decide_at = body.find("subnet_at(").expect("落とし先を決めていない");
-    // 盤面を動かすのは `project::apply_move`（操作層は `pos` を直に書かない）
-    let move_at = body
-        .find("project::apply_move(")
-        .expect("盤面を動かしていない");
-    assert!(
-        decide_at < move_at,
-        "落とし先を、盤面を動かした後に決めている（掴んだ建物の枠が付いてくる）"
-    );
-    // 決めるのは1回だけ——2回引くと、片方が動かした後を見る
-    assert_eq!(
-        body.matches("subnet_at(").count(),
-        1,
-        "落とし先を2箇所で決めている（片方が動かした後の盤面を見る）"
-    );
-}
-
 /// 警報から寄せるカメラは、映している位置を読む（docs/50 §4.1 D-10）。
 ///
 /// 描画・矩形判定・マス判定は同じ（射影後の）位置を読む契約なのに、警報のカメラだけ `city.pos` を
@@ -1193,8 +1157,8 @@ fn the_enclosure_sprites_are_cleared_before_they_are_drawn() {
 /// 未接続の建物に `alpha = 0.4` を乗せていたため、枠線が建物を突き抜けて見えた（z の順は正しく、
 /// 半透明そのものが前後関係を壊していた）。色でも示せない——`refresh_node_appearance` は盤面か掴みが
 /// 変わったときしか走らず、その場で暗くすると走るたびに掛け合わさって真っ黒になる。未接続は別の
-/// スプライト（`UnconnectedBadge`）で示す。掴んでいる印は位置で出す（`grab_lift`。絶対値で置き直すので
-/// 何度当てても同じ所に来る）。
+/// スプライト（`UnconnectedBadge`）で示す。運んでいることは位置で示す（`BoardProjection::drawn_at`。
+/// 絶対値で置き直すので何度当てても同じ所に来る）。
 #[test]
 fn a_building_sprite_is_never_made_see_through() {
     let src = std::fs::read_to_string(crate_src().join("play/rendering/buildings.rs"))
@@ -1772,47 +1736,6 @@ fn not_checking_the_az_is_said_in_both_places() {
     );
 }
 
-/// VPC の中へ動かしても所属は変わらないことを言う（docs/52 §3.4）。
-///
-/// 掴んで移す道は単一の `SubnetId` 前提なので、Group 経由で属す種類は動かしても正本に何も書かれない。
-/// 黙って動くと VPC の中に居るように見えて中身が伴わない（docs/52 §2.1 で禁じた「画面だけが先行する形」）。
-#[test]
-fn moving_a_database_into_a_vpc_says_it_did_nothing() {
-    let src = std::fs::read_to_string(crate_src().join("play/placement/mod.rs"))
-        .expect("play/placement/mod.rs");
-    let code = code_only(&src[..test_mod_at(&src)]);
-    let at = code
-        .find("fn moving_into_a_vpc_does_nothing")
-        .expect("移動しても何も起きないことを言う関数が無い");
-    let body = brace_body(&code[at + code[at..].find('{').expect("本体")..]);
-    // 型名を並べない——判断は `iac_core` の1本から引く
-    assert!(
-        body.contains("subnet_move::many_subnets"),
-        "Group 経由で属す種類かを見ていない（関係ない移動でも出る）"
-    );
-    // もう属しているなら黙る——本物の拒否が埋もれる
-    assert!(
-        body.contains("vpc_reach::vpc_of"),
-        "もう VPC に属しているかを見ていない（毎回出る）"
-    );
-    // VPC の枠の中へ落ちたときだけ
-    assert!(
-        body.contains("DropTarget::Band"),
-        "落ちた先を見ていない（VPC の外へ動かしても出る）"
-    );
-    // 移動のあとで呼ばれている（呼ばなければ黙ったまま）。引数の字面は焼き込まない——`&proj` が
-    // 増えたときと `&city` が `city` になったときの2度、呼び出しは在るのに番人だけが鳴った。
-    // 見るのは「掴んで動かす系統の本体から呼ばれていること」
-    let drag = code
-        .find("pub fn drag_and_select(")
-        .expect("掴んで動かす系統が無い——番人が対象を見失っている");
-    let drag = brace_body(&code[drag + code[drag..].find('{').expect("本体")..]);
-    assert!(
-        drag.contains("moving_into_a_vpc_does_nothing("),
-        "移動のあとで呼んでいない（黙って動く）"
-    );
-}
-
 /// 画面に「シム」と出さない——開発語（simulation の略）で、遊ぶ人の語彙ではない。
 ///
 /// | | 何を指すか | 例 |
@@ -2290,43 +2213,6 @@ fn the_network_panel_never_shows_what_is_not_in_the_document() {
             "NETWORK 節が正本を触っている: {forbidden}"
         );
     }
-}
-
-/// 断られるかの判定は、本番と同じ関数を呼ぶ（docs/39 §4 の C）——別に引くと「赤いのに置ける／赤くない
-/// のに断られる」が起きる。全マス走査はしない（docs/39 §4 の B は見送り）。
-#[test]
-fn the_refusal_preview_reads_the_same_judgement_as_the_real_one() {
-    let src = std::fs::read_to_string(crate_src().join("play/placement/mod.rs"))
-        .expect("play/placement/mod.rs");
-    let src = &src[..test_mod_at(&src)];
-    let at = src
-        .find("pub fn watch_refused_cell(")
-        .expect("赤い縁取りの判定が無い");
-    let body = &src[at..];
-    let end = body.find("\n}\n").map_or(body.len(), |e| e + 3);
-    let body = &body[..end];
-    // コメントを除いてから見る——説明文に関数名を書いただけで通らない
-    let code: String = body
-        .lines()
-        .map(|l| l.split_once("//").map_or(l, |(b, _)| b))
-        .collect::<Vec<_>>()
-        .join("\n");
-    for same in [
-        "refuses_overlap(",
-        "policy_refusal(",
-        "placing_clash(",
-        "drop_target(",
-    ] {
-        assert!(
-            code.contains(same),
-            "本番と別の判定を書いている（{same} を通らない）"
-        );
-    }
-    // 1マスぶんだけ——全マスを回す形になっていないこと
-    assert!(
-        !code.contains("GRID_W") && !code.contains("for x in"),
-        "全マスを走査している（docs/39 §4 の B は見送りと決めた）"
-    );
 }
 
 /// 要素スキーマの1行が、画面に繋がっている（docs/38 段3）——純関数と番人だけ作って画面へ繋がない形を

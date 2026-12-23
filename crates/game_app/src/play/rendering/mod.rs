@@ -3,6 +3,7 @@
 
 pub mod board_view;
 pub mod buildings;
+pub mod drop_label;
 pub mod enclosure_labels;
 pub mod enclosures;
 pub mod ground;
