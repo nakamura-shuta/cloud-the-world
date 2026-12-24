@@ -254,7 +254,7 @@ fn changing_the_destination_drops_the_permission() {
     };
     assert!(!overwrite_allowed(&input), "既定で許している");
 
-    input.overwrite_for = Some("/tmp/a-export.json".into());
+    input.overwrite_for = Some(("/tmp/a-export.json".into(), ExportFormat::CfnJson));
     assert!(overwrite_allowed(&input));
 
     // 元テンプレートへ書き換えた——許しは付いてこない
@@ -271,7 +271,7 @@ fn the_permission_ignores_surrounding_spaces() {
     // 入力欄の前後の空白で許しが外れると、チェックが入っているのに書けない
     let input = ExportPathInput {
         path: "  /tmp/x.json  ".into(),
-        overwrite_for: Some("/tmp/x.json".into()),
+        overwrite_for: Some(("/tmp/x.json".into(), ExportFormat::CfnJson)),
         ..ExportPathInput::default()
     };
     assert!(overwrite_allowed(&input));
@@ -471,7 +471,7 @@ fn pressing_export_with_a_stale_permission_does_not_overwrite() {
         ExportPathInput {
             format: ExportFormat::CfnJson,
             path: path.to_string_lossy().into_owned(),
-            overwrite_for: Some("/tmp/べつの-export.json".into()),
+            overwrite_for: Some(("/tmp/べつの-export.json".into(), ExportFormat::CfnJson)),
             requested: true,
             edited: true,
             recover_requested: false,
@@ -507,7 +507,7 @@ fn pressing_export_with_a_matching_permission_writes() {
         ExportPathInput {
             format: ExportFormat::CfnJson,
             path: as_str.clone(),
-            overwrite_for: Some(as_str),
+            overwrite_for: Some((as_str, ExportFormat::CfnJson)),
             requested: true,
             edited: true,
             recover_requested: false,
@@ -610,7 +610,7 @@ fn a_value_omitted_from_the_save_stops_the_exporter_itself() {
         let err = result.expect_err(&format!("{name}: 省いた値があるのに書き出せた"));
         assert!(!exists, "{name}: 止めたのにファイルを作った");
         assert!(
-            err.to_string().contains("セーブに入れなかった値が1件"),
+            err.to_string().contains("保存時に省いた値が1件"),
             "{name}: 止めた理由が画面と違う: {err}"
         );
     }
@@ -722,7 +722,7 @@ fn the_cdk_report_says_what_it_left_out() {
                 generic_resources: vec![id("X")],
                 ..Default::default()
             },
-            "総称",
+            "汎用の CfnResource",
         ),
         (
             CdkReport {

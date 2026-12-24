@@ -44,11 +44,11 @@ pub(crate) fn detail_performance(
             // 食い違って見えたときに壊れて見える
             if def.role == sim_core::Role::Serverless {
                 ui.weak("↑ この関数の実行時間（全体の遅延ではない）");
-                ui.weak("並行実行の枠 = 到着rps × 実行時間");
+                ui.weak("必要な同時実行数の目安 ＝ 1秒あたりの呼び出し数 × 実行時間（秒）");
             }
 
             let Some(ns) = stat else {
-                ui.weak("軸別の負荷は実行中");
+                ui.weak("処理の制約になる要因は、実行すると出ます");
                 return;
             };
             // 並行実行の観測（docs/19 §11-B）。未予約は個別上限を持たないので、
@@ -56,7 +56,7 @@ pub(crate) fn detail_performance(
             // 文言は警報と同じ1本（`inspector::concurrency_detail`）
             if def.role == sim_core::Role::Serverless {
                 ui.label(format!(
-                    "並行実行: {}",
+                    "同時実行数: {}",
                     inspector::concurrency_detail(
                         node.id,
                         node.reserved_concurrency,
@@ -76,7 +76,7 @@ pub(crate) fn detail_performance(
                     ui.colored_label(
                         egui::Color32::from_rgb(220, 170, 90),
                         format!(
-                            "追加レイテンシが発生しうる到着: {:.0} rps（+{:.0}ms）",
+                            "起動待ちで遅れうる呼び出し: {:.0}件/秒（+{:.0}ms）",
                             ns.on_demand_spillover_rps,
                             def.variant(variant).map(|v| v.cold_start_ms).unwrap_or(0.0)
                         ),
@@ -87,16 +87,19 @@ pub(crate) fn detail_performance(
                 if ns.throttled_rps > 0.5 {
                     ui.colored_label(
                         egui::Color32::from_rgb(220, 170, 90),
-                        format!("枠で弾かれています: {:.0} rps", ns.throttled_rps),
+                        format!(
+                            "同時実行数の上限で断られています: {:.0}件/秒",
+                            ns.throttled_rps
+                        ),
                     );
                 }
-                // 別の落ち方を混ぜない（docs/30 §2.1）——「枠で弾かれた」と「時間切れで失敗した」は
-                // 原因が違い、同じ箱に入れると枠を広げても直らないのに枠のせいだと読める
+                // 別の落ち方を混ぜない（docs/30 §2.1）——「上限で断られた」と「時間切れで失敗した」は
+                // 原因が違い、同じ箱に入れると、上限を上げても直らないのに上限のせいだと読める
                 if ns.timed_out_rps > 0.5 {
                     ui.colored_label(
                         egui::Color32::from_rgb(220, 170, 90),
                         format!(
-                            "時間切れで失敗しています: {:.0} rps（Timeout を超えた）",
+                            "時間切れで失敗しています: {:.0}件/秒（Timeout を超えた）",
                             ns.timed_out_rps
                         ),
                     );
@@ -123,7 +126,7 @@ pub(crate) fn detail_performance(
                 );
             }
             if ns.queue_len > 0.5 {
-                ui.label(format!("たまっている仕事: {:.0}", ns.queue_len));
+                ui.label(format!("処理待ち: {:.0}件", ns.queue_len));
             }
         });
 }

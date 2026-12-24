@@ -69,7 +69,7 @@ fn home(s: &Census1, id: NodeId) -> Vec2 {
 }
 
 /// `id` の足元を掴み、`by` だけ運んで1フレーム回す
-fn carry(s: &mut Census1, id: NodeId, by: Vec2) {
+pub(super) fn carry(s: &mut Census1, id: NodeId, by: Vec2) {
     let at = home(s, id) + Vec2::Y;
     point_at(s.hud.world_mut(), at);
     s.hud

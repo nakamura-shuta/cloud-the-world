@@ -146,27 +146,26 @@ pub(crate) fn node_inspector(
                 Some(ns) => {
                     // 桁の規則は純関数1本（docs/50 §4.2 判断3）——場所ごとに書式を書くと食い違う
                     let u = crate::play::ui::inspector::utilization(ns.utilization);
+                    let text = format!(
+                        "負荷: {}",
+                        crate::play::ui::inspector::load_text(ns.utilization)
+                    );
                     if u.over {
-                        // 超過は字で言う（色だけに頼らない）。警報の側では足さない（見出しが言っている）
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 80, 60),
-                            format!("負荷: {} 超過", u.text),
-                        );
+                        ui.colored_label(egui::Color32::from_rgb(255, 80, 60), text);
                     } else {
-                        ui.label(format!("負荷: {}", u.text));
+                        ui.label(text);
                     }
                     if let Some(units) = ns.units {
                         ui.label(format!("台数: {units}"));
                     }
-                    // ボトルネック軸（docs/05 §4）。「なぜ詰まったか」は全体の利用率だけでは分からない
-                    match ns.bottleneck {
-                        Some(axis) => ui.colored_label(
+                    // ボトルネック軸（docs/05 §4）。「なぜ詰まったか」は全体の利用率だけでは分からない。
+                    // `None` は4軸とも同じ（軸を明示していないミッション）で、言うことが無い
+                    if let Some(axis) = ns.bottleneck {
+                        ui.colored_label(
                             egui::Color32::from_rgb(255, 200, 90),
-                            format!("詰まる軸: {}", billing::axis_label(axis)),
-                        ),
-                        // 全軸同率＝Generic。軸を明示していないミッションでは常にこれ
-                        None => ui.weak("詰まる軸: なし"),
-                    };
+                            format!("処理能力を制限している要因: {}", billing::axis_label(axis)),
+                        );
+                    }
                 }
                 None => {
                     ui.label("負荷: -（走らせていません）");
@@ -174,12 +173,12 @@ pub(crate) fn node_inspector(
                     // `workload` だけ）ので、設計中も出す。実行中の値と混ぜず、「見込み」と書く
                     if let Some(v) = def.variant(&chosen) {
                         let w = node.workload.unwrap_or_default().per_request();
-                        match v.effective_resources().tightest(&w).1 {
-                            Some(axis) => ui
-                                .weak(format!("詰まる軸: {}（見込み）", billing::axis_label(axis))),
-                            // 全軸同率＝Generic（軸を明示していない構成）
-                            None => ui.weak("詰まる軸: なし（見込み）"),
-                        };
+                        if let Some(axis) = v.effective_resources().tightest(&w).1 {
+                            ui.weak(format!(
+                                "処理能力を制限している要因: {}（見込み）",
+                                billing::axis_label(axis)
+                            ));
+                        }
                     }
                 }
             }
@@ -187,7 +186,10 @@ pub(crate) fn node_inspector(
             let inc = city.graph.edges().iter().filter(|(_, b)| *b == id).count();
             ui.label(format!("線: 入 {inc} ／ 出 {out}"));
             if inc == 0 && out == 0 {
-                ui.colored_label(egui::Color32::from_rgb(230, 180, 90), "未接続（課金のみ）");
+                ui.colored_label(
+                    egui::Color32::from_rgb(230, 180, 90),
+                    "線につながっていません",
+                );
             }
             if !node.gate_open {
                 // 「門」は盤面の赤いバーと同じ言葉（`rendering::buildings::gate_visual`・`play::simulation::alarm`）
@@ -284,6 +286,12 @@ pub(crate) fn node_inspector(
                             ),
                             &chosen,
                             node.traffic,
+                            crate::play::simulation::entrance::demand_peak_at(
+                                &city.graph,
+                                catalog,
+                                m,
+                                id,
+                            ),
                             traffic,
                             node.tokens,
                             token_input,

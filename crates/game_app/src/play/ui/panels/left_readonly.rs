@@ -89,9 +89,10 @@ pub(crate) fn wiring_summary(ui: &mut egui::Ui, city: &CityGraph, can_wire: bool
             ui.weak("線を切る: 線を選んで Delete");
         }
     } else {
-        ui.weak("実行中は変更不可（SPACE で一時停止）");
+        ui.weak("実行中は線を変えられません。変えるときは一時停止してください（SPACE）");
     }
-    // 未接続の建物は動かないのに固定費だけかかる。見落とすと予算だけ減る
+    // 線の無い建物は、何もしないまま料金だけかかっていることがある。ただし「動かない」とは言わない
+    // ——S3 や SQS は、入口を直に置けば線が無くても処理する
     let stranded = city
         .graph
         .nodes()
@@ -107,7 +108,7 @@ pub(crate) fn wiring_summary(ui: &mut egui::Ui, city: &CityGraph, can_wire: bool
     if stranded > 0 {
         ui.colored_label(
             egui::Color32::from_rgb(230, 180, 90),
-            format!("未接続の建物 {stranded} 件（動きませんが料金はかかります）"),
+            format!("線につながっていない建物が{stranded}件あります"),
         );
     }
     ui.separator();

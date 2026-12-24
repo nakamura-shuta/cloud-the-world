@@ -5,7 +5,7 @@
 //! 動かすと安全網の `tests/tick_fingerprint.rs` が変わる。
 
 use super::nodes::injected_traffic;
-use super::report::{NodeStat, TickReport};
+use super::report::{EntryFlow, NodeStat, TickReport};
 use super::{
     ArrivalStage, CacheStage, JobStage, Simulation, TickAcc, TickInputs, admission, nodes,
 };
@@ -237,6 +237,19 @@ impl Simulation {
         }
         self.t_min += 1;
 
+        let entry_flows = inp
+            .injected
+            .iter()
+            .filter_map(|&(node, rps)| {
+                let limit_rps = inp.eff_cap(inp.info_of(node)?);
+                Some(EntryFlow {
+                    node,
+                    rps,
+                    limit_rps,
+                })
+            })
+            .collect();
+
         TickReport {
             t_min: t,
             demand_rps: inp.demand,
@@ -263,6 +276,8 @@ impl Simulation {
             node_costs,
             job_flows,
             job_overflow,
+            load_factor: self.inputs.scale.at(t),
+            entry_flows,
         }
     }
 }

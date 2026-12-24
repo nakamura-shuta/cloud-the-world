@@ -437,7 +437,9 @@ fn a_template_without_secrets_does_not_block_export() {
 fn a_broken_template_is_refused_with_a_reason() {
     type Check = fn(&ImportError) -> bool;
     let cases: &[(&str, Check)] = &[
-        ("not json at all", |e| matches!(e, ImportError::NotJson(_))),
+        ("not json at all", |e| {
+            matches!(e, ImportError::NotJson { .. })
+        }),
         ("[1,2,3]", |e| matches!(e, ImportError::NotATemplate)),
         (r#"{"Resources": 1}"#, |e| {
             matches!(e, ImportError::ResourcesNotAnObject)

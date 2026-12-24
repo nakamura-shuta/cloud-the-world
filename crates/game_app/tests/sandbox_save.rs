@@ -1747,11 +1747,16 @@ mod pressed {
         world.init_resource::<game_app::play::placement::SelectedNode>();
         world.init_resource::<game_app::play::placement::DragState>();
         world.init_resource::<game_app::play::rendering::board_view::BoardProjection>();
+        world.init_resource::<game_app::play::ui::sim_section::SimOverrideTarget>();
+        world.init_resource::<game_app::play::ui::sim_section::TrafficInput>();
+        world.init_resource::<game_app::play::ui::sim_section::TokenInput>();
         world.init_resource::<game_app::play::placement::SelectedService>();
         world.init_resource::<game_app::play::input::wiring::LinkDrag>();
         world.init_resource::<game_app::play::input::wiring::SelectedEdge>();
         world.init_resource::<game_app::play::input::wiring::LinkHint>();
         world.init_resource::<game_app::play::project::edit::EditTarget>();
+        world.init_resource::<game_app::play::ui::windows::confirm::PendingReplace>();
+        world.init_resource::<game_app::dialogs::FrontDialog>();
         world
     }
 

@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/sim_core", "crates/iac_core", "crates/game_app", "crates/sprite_prep"]
 
 [workspace.package]
-rust-version = "1.95"
+rust-version = "1.97.1"
 license = "MIT"
 edition = "2024"
 

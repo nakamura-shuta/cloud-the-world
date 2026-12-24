@@ -92,7 +92,7 @@ impl NotEditable {
             NotEditable::HeldOnly => {
                 "保持のみのため詳細表示だけです（予測に効かないので編集できません）"
             }
-            NotEditable::SecretNotHeld => "秘密の本文は保持していないので編集できません",
+            NotEditable::SecretNotHeld => "機密値は保持していないので編集できません",
         }
     }
 }

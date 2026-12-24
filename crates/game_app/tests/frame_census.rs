@@ -867,7 +867,7 @@ pub(crate) fn spawn_window(world: &mut World) {
         scale_factor: 1.0,
     });
     camera.computed.clip_from_view =
-        Mat4::orthographic_rh(-1200.0, 1200.0, -700.0, 700.0, -1000.0, 1000.0);
+        bevy::math::proj::orthographic(-1200.0, 1200.0, -700.0, 700.0, -1000.0, 1000.0);
     world.spawn((Camera2d, camera, GlobalTransform::default()));
 }
 

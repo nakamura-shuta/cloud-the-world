@@ -29,6 +29,7 @@ use bevy::ecs::resource::Resource;
 use bevy_egui::egui;
 use iac_core::IaCDocument;
 use iac_core::cfn::LogicalId;
+use iac_core::plan::{Placement, PropertyOrigin, VariantOrigin, plan_resource};
 use sim_core::catalog::{Catalog, Role};
 use sim_core::{NodeId, TrafficSource};
 
@@ -76,23 +77,29 @@ pub struct SimOverrideTarget(pub Option<LogicalId>);
 pub struct TrafficInput {
     /// どのノードの欄か。変わったら入れ直す（残すと前の建物の数字が出る）
     pub node: Option<NodeId>,
+    /// 盤面の値から入れ直したときの字。盤面の値はほかの道（⚡・読み込み・取り込み）でも
+    /// 変わるので、これと違えば入れ直す。値の写しは持たない——量の持ち主は盤面だけ
+    filled: String,
     pub text: String,
     /// 直前の確定で出た理由（押しても何も起きないを防ぐ）
     pub error: Option<String>,
 }
 
 impl TrafficInput {
-    /// このノードの欄として使う。選択が変わったときだけ入れ直す。
+    /// このノードの欄として使う。選択か盤面の値が変わったときだけ入れ直す
+    /// ——毎フレーム入れ直すと打ちかけの字が消え、入れ直さないと古い数字を書き戻せてしまう。
     pub fn focus(&mut self, node: NodeId, current: Option<TrafficSource>) {
-        if self.node == Some(node) {
+        let board = match current {
+            Some(t) => t.rps.to_string(),
+            None => String::new(),
+        };
+        if self.node == Some(node) && self.filled == board {
             return;
         }
         self.node = Some(node);
         self.error = None;
-        self.text = match current {
-            Some(t) => t.rps.to_string(),
-            None => String::new(),
-        };
+        self.text = board.clone();
+        self.filled = board;
     }
 }
 
@@ -100,6 +107,8 @@ impl TrafficInput {
 #[derive(Resource, Default)]
 pub struct TokenInput {
     pub node: Option<NodeId>,
+    /// 盤面の値から入れ直したときの字（[`TrafficInput`] と同じ）。順に入力・出力
+    filled: (String, String),
     pub input_text: String,
     pub output_text: String,
     /// 直前の確定で出た理由（押しても何も起きないを防ぐ）
@@ -107,18 +116,27 @@ pub struct TokenInput {
 }
 
 impl TokenInput {
-    /// このノードの欄として使う。選択が変わったときだけ入れ直す。
-    ///
-    /// 未設定でも空欄にせず既定の値を見せる——空欄だと「0 トークン（無料）」に見える。
+    /// このノードの欄として使う。入れ直すのは [`TrafficInput::focus`] と同じとき。
     pub fn focus(&mut self, node: NodeId, current: Option<sim_core::TokenUsage>) {
-        if self.node == Some(node) {
+        // 未設定でも空欄にせず既定の値を見せる——空欄だと「0 トークン（無料）」に見える
+        let t = current.unwrap_or(sim_core::TokenUsage::GAME_DEFAULT);
+        let board = (
+            t.input_per_request.to_string(),
+            t.output_per_request.to_string(),
+        );
+        if self.node == Some(node) && self.filled == board {
             return;
         }
         self.node = Some(node);
         self.error = None;
-        let t = current.unwrap_or(sim_core::TokenUsage::GAME_DEFAULT);
-        self.input_text = t.input_per_request.to_string();
-        self.output_text = t.output_per_request.to_string();
+        (self.input_text, self.output_text) = board.clone();
+        self.filled = board;
+    }
+
+    /// 入れ直してから字が変わったか。数ではなく字で比べる——初期値と同じ数を「決定」で
+    /// 指定することは、それとは別にできる。
+    fn edited(&self) -> bool {
+        self.input_text != self.filled.0 || self.output_text != self.filled.1
     }
 }
 
@@ -136,13 +154,14 @@ pub struct SimPanel<'w> {
     pub tokens: bevy::prelude::ResMut<'w, TokenInput>,
 }
 
-/// プレイに入るたびに落とす画面の状態（上書きそのものは別に落とす）。
+/// 盤面を置き換えるたびに落とす画面の状態（上書きそのものは別に落とす）。
+/// 落とすのは [`crate::play::BoardReplaced`]——入場・読み込み・取り込み・読み直しのどれも通る。
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct SimReset<'w> {
     pub target: bevy::prelude::ResMut<'w, SimOverrideTarget>,
     pub traffic: bevy::prelude::ResMut<'w, TrafficInput>,
-    /// トークン量の欄も `NodeId` を握る。入り直すと ID は振り直されるので、残すと同じ ID の
-    /// 建物に前回打った数字が出る（`TrafficInput` と同じ理由）
+    /// どちらの欄も `NodeId` を握る。置き換えると ID は振り直されるので、残すと同じ ID の
+    /// 建物に、前の盤面で打ちかけた字が出る
     pub tokens: bevy::prelude::ResMut<'w, TokenInput>,
 }
 
@@ -170,7 +189,7 @@ impl std::fmt::Display for TrafficError {
             TrafficError::NotPositive => {
                 write!(
                     f,
-                    "0 より大きい数を入れてください（0 にしたいなら「外す」）"
+                    "0 より大きい数を入れてください（入力を止めるには、解除のボタンを押します）"
                 )
             }
         }
@@ -217,11 +236,13 @@ pub fn traffic_support(def: &sim_core::ServiceDef, router: RouterEntry) -> Traff
     // （`DiagnosticCode::severity` と同じ規律）
     match def.role {
         // docs/19 §10 の①収集（到着元キーの拡張）が要る
-        Role::Serverless | Role::Compute => {
-            TrafficSupport::NotYet("ここへ直接流し込むことは、まだできません")
-        }
+        Role::Serverless | Role::Compute => TrafficSupport::NotYet(
+            "この建物に直接リクエストを送ることはできません。送る側の建物から線をつないでください",
+        ),
         // 外部投入はイベント駆動（docs/14 順位6）で扱う
-        Role::Queue => TrafficSupport::NotYet("外部からの投入はイベント駆動の段で扱います"),
+        Role::Queue => TrafficSupport::NotYet(
+            "この建物に直接リクエストを送ることはできません。送る側の建物から線をつないでください",
+        ),
         // 終端であって入口ではない
         Role::Database => TrafficSupport::Never("データ層は外部リクエストの入口になりません"),
         // ここへ来るのは「その Role だが入口ではないサービス」（ElastiCache 等）。
@@ -320,7 +341,7 @@ pub fn inflow_label(role: Role) -> &'static str {
 /// その入口の単位（docs/66 §5 の決めること1）。
 ///
 /// [`inflow_label`] の真下に置く——呼び方と単位は同じ判断で、離すと片方だけ直した日にずれる。
-/// 足し算させないための単位で、rps と出来事毎秒と呼び出し毎秒は総覧で節を分けて出す。
+/// 足し算させないための単位で、要求毎秒と出来事毎秒と呼び出し毎秒は総覧で節を分けて出す。
 ///
 /// `_ =>` で畳まない——Role を足した人が単位を決めないまま通るのを止める。
 pub fn inflow_unit(role: Role) -> &'static str {
@@ -329,7 +350,7 @@ pub fn inflow_unit(role: Role) -> &'static str {
         Role::EventRouter => "出来事/秒",
         // 呼ばれた数——要求の数ではない（1要求で何度も呼べる・docs/60）
         Role::Inference => "呼び出し/秒",
-        // 単位が無い（docs/68 §2 ⑥）——`rps` を借りない
+        // 単位が無い（docs/68 §2 ⑥）——`件/秒` を借りない
         Role::Observability => "",
         Role::LoadBalancer
         | Role::Cache
@@ -337,7 +358,7 @@ pub fn inflow_unit(role: Role) -> &'static str {
         | Role::Compute
         | Role::Serverless
         | Role::Queue
-        | Role::Database => "rps",
+        | Role::Database => "件/秒",
     }
 }
 
@@ -355,6 +376,8 @@ pub struct CapacityView {
     pub choices: Vec<String>,
     /// このミッションでは型を変えられない理由（docs/71 R2-4）。`Some` なら指名させない
     pub refused: Option<String>,
+    /// 設計図だけから決まるタイプ。設計図に無いリソースは `None`
+    pub design: Option<Placement>,
 }
 
 impl CapacityView {
@@ -369,6 +392,11 @@ impl CapacityView {
         self.declared
             .as_ref()
             .is_some_and(|d| self.choices.iter().any(|c| c == d))
+    }
+
+    /// 指定を外すと建物が盤面から降りるか（docs/25 §8.5）——設計図のタイプだけでは建物が出ない。
+    pub fn leaves_when_cleared(&self) -> bool {
+        self.declared_is_usable() && matches!(self.design, Some(Placement::Unplaced { .. }))
     }
 }
 
@@ -401,8 +429,45 @@ pub fn capacity_view(
         service,
         declared: overrides.variant_of(logical_id).map(str::to_string),
         choices,
+        design: document
+            .and_then(|d| d.resources.get(logical_id))
+            .map(|r| plan_resource(logical_id, r, catalog).placement),
     }
 }
+
+/// 設計図のタイプを1行で言う（純関数）。書かれていなければ、既定を使っていることまで言う。
+fn design_type_line(placement: &Placement) -> String {
+    match placement {
+        Placement::Placeable {
+            variant, origin, ..
+        } => {
+            let unset: Vec<&str> = match origin {
+                VariantOrigin::FromProperties(parts) => parts
+                    .iter()
+                    .filter_map(|p| match p {
+                        PropertyOrigin::Unset { property } => Some(*property),
+                        PropertyOrigin::Written { .. } => None,
+                    })
+                    .collect(),
+                VariantOrigin::NoSuchSettingInCfn { .. }
+                | VariantOrigin::NotFollowedFromReferences { .. } => {
+                    return format!("{variant}（この設計図では決まらないため既定）");
+                }
+            };
+            if unset.is_empty() {
+                variant.clone()
+            } else {
+                format!("{variant}（{} が書かれていないため既定）", unset.join("・"))
+            }
+        }
+        Placement::Unplaced { reason } => reason.to_string(),
+    }
+}
+
+/// 予測用の指定が、書き出す設計図を変えないこと
+const ONLY_FORECAST: &str = "ここで変わるのはゲーム内の予測だけです。書き出す設計図は変わりません";
+/// 指定をやめる（設計図から決まるタイプへ戻す）
+const USE_THE_DESIGN: &str = "設計図の値を使う";
 
 /// SIMULATION CAPACITY（docs/25 §6）——導出のままか、カタログの variant を指名するか。
 ///
@@ -416,19 +481,25 @@ pub fn capacity_section(
     out: &mut Vec<SimEdit>,
 ) {
     ui.label(format!("リソース: {}", view.logical_id.as_str()));
-    match running {
-        Some(variant) => ui.label(format!("想定の型: {variant}")),
+    // 選ぶ前に読める所へ出す（2026-12-24 UI チェック 05）——後ろだと、選んだ性能が書き出されると読める
+    ui.weak(ONLY_FORECAST);
+    if let Some(design) = &view.design {
+        ui.label(format!("設計図のタイプ: {}", design_type_line(design)));
+    }
+    match (running, &view.declared) {
+        (Some(variant), Some(_)) if view.declared_is_usable() => {
+            ui.label(format!("予測に使うタイプ: {variant}（ここで指定）"))
+        }
+        (Some(variant), _) => {
+            ui.label(format!("予測に使うタイプ: {variant}（設計図から自動設定）"))
+        }
         // 在るふりをしない——建物が無いことは診断が言っているので、ここは事実だけ
-        None => ui.weak("建物なし"),
-    };
-    match &view.declared {
-        Some(declared) => ui.label(format!("上書き: {declared}")),
-        None => ui.label("導出（正本から）"),
+        (None, _) => ui.weak("予測に使うタイプ: なし（建物は出ていません）"),
     };
     if let Some(why) = &view.refused {
         // 変えられない理由を言う（docs/71 R2-4）。作者の決めた導出へ戻す道は残す
         ui.weak(why);
-        if view.declared.is_some() && ui.button("導出に戻す").clicked() {
+        if view.declared.is_some() && ui.button(USE_THE_DESIGN).clicked() {
             out.push(SimEdit::ClearVariant {
                 logical_id: view.logical_id.clone(),
             });
@@ -438,8 +509,8 @@ pub fn capacity_section(
     if !view.can_override() {
         // 黙って空欄にしない——「上書きできない」ことも情報である
         ui.weak(match &view.service {
-            Some(service) => format!("{service} はカタログに型を持っていません"),
-            None => "想定に使える型がカタログにありません".to_string(),
+            Some(service) => format!("{service} には、選べるタイプがありません"),
+            None => "予測に使えるタイプがゲームにありません".to_string(),
         });
         return;
     }
@@ -453,9 +524,12 @@ pub fn capacity_section(
             });
         }
     }
+    if view.leaves_when_cleared() {
+        ui.weak("この指定を外すと、建物は盤面から消えます（設計図には残ります）");
+    }
     // 戻せる道を必ず出す（2026-08-06 利用者指摘）——無いと上書きで出した建物を降ろせない
     if ui
-        .add_enabled(view.declared.is_some(), egui::Button::new("導出に戻す"))
+        .add_enabled(view.declared.is_some(), egui::Button::new(USE_THE_DESIGN))
         .clicked()
     {
         out.push(SimEdit::ClearVariant {
@@ -464,10 +538,8 @@ pub fn capacity_section(
     }
     if view.declared.is_some() && !view.declared_is_usable() {
         // 理由は診断が言う（docs/24 §2）。ここは選び直せることだけを示す
-        ui.weak("↑ 宣言の型がカタログに無い");
+        ui.weak("指定したタイプがゲームの一覧にありません。選び直してください");
     }
-    // 書き出しに出ないことを画面でも言う（docs/14 §2.4 の表）
-    ui.weak("※ 想定のみ（CFn には出ません）");
 }
 
 /// SIMULATION INPUTS（docs/25 §4）——この入口への外部到着 rps。
@@ -482,6 +554,8 @@ pub fn inputs_section(
     // 正本から読んだ入口の条件（docs/56 §5.1）——配るもの以外では既定
     router: RouterEntry,
     current: Option<TrafficSource>,
+    // シナリオの需要が入るなら、いちばん多いときの量（`simulation::entrance::demand_peak_at`）
+    demand: Option<f64>,
     input: &mut TrafficInput,
     out: &mut Vec<SimEdit>,
 ) {
@@ -502,10 +576,10 @@ pub fn inputs_section(
             if let Some(s) = router.schedule {
                 ui.label(s.note());
                 if let Some(rps) = s.rps() {
-                    ui.weak(format!("= {rps:.6} rps（正本のスケジュールから）"));
+                    ui.weak(format!("= {rps:.6}件/秒（設計図のスケジュールから）"));
                 }
             }
-            ui.weak("※ 量は正本の式で決まります（手では入れません）");
+            ui.weak("※ 量は設計図の式で決まります（手では入れません）");
             return;
         }
         TrafficSupport::Injectable => {}
@@ -514,21 +588,45 @@ pub fn inputs_section(
     if let Some(s) = router.schedule
         && s.rps().is_some()
     {
-        ui.weak(format!("＋ 正本のスケジュール: {}", s.note()));
+        ui.weak(format!("＋ 設計図のスケジュール: {}", s.note()));
     }
     input.focus(node, current);
-    match current {
-        Some(t) => ui.label(format!("いまの入口: {} rps", t.rps)),
-        None => ui.weak("入口ではありません"),
-    };
+    // 需要が入る建物は、量を足さなくても入口（docs/61 §3.4）。足すことと、足したものを外すことが
+    // 分かる字にする——「入口にする」だと、まだ入口ではないように読める
+    if let Some(peak) = demand {
+        let peak = crate::play::simulation::observed::quantity(peak);
+        ui.label(format!(
+            "シナリオの需要がここに入ります（最大 {peak}件/秒）"
+        ));
+    }
+    match (current, demand) {
+        (Some(t), Some(_)) => {
+            ui.label(format!("上乗せ: {}件/秒", t.rps));
+        }
+        (Some(t), None) => {
+            ui.label(format!("基本の入力: {}件/秒", t.rps));
+        }
+        (None, Some(_)) => {}
+        (None, None) => {
+            ui.weak("入口に設定していません");
+        }
+    }
     ui.horizontal(|ui| {
-        ui.label("rps");
+        ui.label("毎秒のリクエスト数");
         // 幅を宣言する——しないと欄が利用可能幅を全部取り、同じ行のボタンがパネルの外へ出る
         ui.add(egui::TextEdit::singleline(&mut input.text).desired_width(120.0));
     });
     ui.horizontal(|ui| {
-        if ui.button("入口にする").clicked() {
-            match parse_rps(&input.text) {
+        let typed = parse_rps(&input.text);
+        // 同じ値なら押せなくする。読めない字は押せるままにする——押すと理由が出る
+        let same = current.is_some() && typed.ok() == current;
+        let label = match (current, demand) {
+            (Some(_), _) => "入力を更新",
+            (None, Some(_)) => "入力を上乗せ",
+            (None, None) => "入口にする",
+        };
+        if ui.add_enabled(!same, egui::Button::new(label)).clicked() {
+            match typed {
                 Ok(traffic) => {
                     input.error = None;
                     out.push(SimEdit::SetTraffic {
@@ -540,8 +638,12 @@ pub fn inputs_section(
                 Err(e) => input.error = Some(e.to_string()),
             }
         }
+        let clear = match demand {
+            Some(_) => "上乗せを解除",
+            None => "入口の設定を解除",
+        };
         if ui
-            .add_enabled(current.is_some(), egui::Button::new("外す"))
+            .add_enabled(current.is_some(), egui::Button::new(clear))
             .clicked()
         {
             input.error = None;
@@ -555,7 +657,7 @@ pub fn inputs_section(
     if let Some(e) = &input.error {
         ui.weak(e);
     }
-    ui.weak("※ 需要に加算・想定のみ");
+    ui.weak("シミュレーション上の負荷に加算されます（設計図には書きません）");
 }
 
 /// 右インスペクタの SIMULATION 節（docs/14 §2.4 の表）。
@@ -574,18 +676,19 @@ pub fn sections(
     router: RouterEntry,
     running: &str,
     traffic: Option<TrafficSource>,
+    demand: Option<f64>,
     input: &mut TrafficInput,
     tokens: Option<sim_core::TokenUsage>,
     token_input: &mut TokenInput,
     out: &mut Vec<SimEdit>,
 ) {
-    egui::CollapsingHeader::new("想定の型")
+    egui::CollapsingHeader::new("予測に使うタイプ")
         .id_salt("sec_sim_capacity")
         .show(ui, |ui| capacity_section(ui, view, Some(running), out));
     egui::CollapsingHeader::new("想定の入口")
         .id_salt("sec_sim_inputs")
         .show(ui, |ui| {
-            inputs_section(ui, node, def, router, traffic, input, out)
+            inputs_section(ui, node, def, router, traffic, demand, input, out)
         });
     // モデルを呼ぶものだけ（docs/60 §3.1）。他のサービスには節ごと出さない
     if def.role == sim_core::Role::Inference {
@@ -608,29 +711,34 @@ pub fn tokens_section(
 ) {
     input.focus(node, current);
     ui.weak("プロンプトの長さは AWS の設定ではないので、CFn には書かれません。");
-    let mut commit = false;
+    let mut left = false;
     ui.horizontal(|ui| {
         ui.label("入力");
-        commit |= ui
+        left |= ui
             .add(egui::TextEdit::singleline(&mut input.input_text).desired_width(80.0))
             .lost_focus();
     });
     ui.horizontal(|ui| {
         ui.label("出力");
-        commit |= ui
+        left |= ui
             .add(egui::TextEdit::singleline(&mut input.output_text).desired_width(80.0))
             .lost_focus();
     });
+    // 欄を移るだけでは決めない——触っただけで「未保存」になり、何を保存するのか分からない
+    let mut commit = left && input.edited();
+    if left && !commit {
+        input.error = None;
+    }
     if current.is_none() {
         // 既定で動いていることを言う——打っていないのに値が出ている理由
-        ui.weak("※ いまは既定値（ゲームの初期仮定であって、AWS の値ではありません）");
+        ui.weak("ゲームの初期値を使用中（AWS の値ではありません）");
     }
     let mut reset = false;
     ui.horizontal(|ui| {
         if ui.button("決定").clicked() {
             commit = true;
         }
-        if ui.button("既定に戻す").clicked() {
+        if ui.button("ゲームの初期値に戻す").clicked() {
             reset = true;
         }
     });
@@ -668,10 +776,10 @@ pub enum TokenCommit {
     Failed(String),
 }
 
-/// 「既定に戻す」が「確定」に勝つ（純関数）。
+/// 「ゲームの初期値に戻す」が「確定」に勝つ（純関数）。
 ///
 /// 欄からボタンへ移ると、同じフレームで `lost_focus()` も立つ——両方を積むと
-/// `None` のあとに `Some(打った値)` が乗り、「既定に戻す」を押したのに直前の入力が残る。
+/// `None` のあとに `Some(打った値)` が乗り、初期値に戻したのに直前の入力が残る。
 pub fn token_commit(commit: bool, reset: bool, input: &str, output: &str) -> TokenCommit {
     if reset {
         return TokenCommit::Reset;
@@ -717,7 +825,7 @@ pub fn override_window(
     let mut open = true;
     // 押した印だけ立てる——窓を描いている最中に開閉の状態を書き換えない
     let mut closing = false;
-    egui::Window::new("SIMULATION 上書き")
+    egui::Window::new("予測に使うタイプを選ぶ")
         .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
         .collapsible(false)
         .resizable(false)

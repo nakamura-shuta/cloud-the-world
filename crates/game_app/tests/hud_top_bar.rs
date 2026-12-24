@@ -68,8 +68,12 @@ fn the_top_bar_buttons_drive_the_run() {
     hud.click_at(in_top_bar(&hud, &normal_label).rect.center());
     assert!(!sim(&hud).fast, "「{normal_label}」で等速に戻らない");
 
-    hud.click_at(in_top_bar(&hud, "中断").rect.center());
-    assert_eq!(phase(&hud), Phase::Design, "「中断」で設計へ戻らない");
+    hud.click_at(in_top_bar(&hud, "実行を終えて設計へ").rect.center());
+    assert_eq!(
+        phase(&hud),
+        Phase::Design,
+        "「実行を終えて設計へ」で設計へ戻らない"
+    );
 }
 
 // =============================================================================
@@ -140,7 +144,7 @@ fn put_one_building_in(hud: &mut Hud, region: &str) {
 fn the_current_region_is_shown_and_can_be_switched() {
     let mut hud = Hud::sandbox();
     put_one_building_in(&mut hud, "us-east-1");
-    hud.must_show("いまの地域");
+    hud.must_show("表示・配置先");
     hud.click_at(in_top_bar(&hud, "JP 東京 (ap-northeast-1)").rect.center());
     let option = hud
         .drawn()
@@ -184,7 +188,7 @@ fn the_current_region_is_shown_and_can_be_switched() {
     let left_servers: Vec<String> = hud
         .drawn()
         .into_iter()
-        .filter(|d| d.text.contains("SERVERS") && d.rect.max.x <= 320.0 && d.rect.min.y > 43.0)
+        .filter(|d| d.text.starts_with("配置先  ") && d.rect.max.x <= 320.0 && d.rect.min.y > 43.0)
         .map(|d| d.text)
         .collect();
     assert!(
@@ -208,7 +212,7 @@ fn every_panel_shows_up_in_the_design_screen() {
     let mut hud = tall_sandbox();
     for (panel, label) in [
         ("上の帯", "▶ 実行"),
-        ("盤面のバッジ", "USERS"),
+        ("盤面のバッジ", "リクエスト元  "),
         ("依頼の見出し", "需要"),
         ("サンドボックスの地域", "リクエスト元"),
         ("サービスの一覧", "サービス"),
@@ -302,7 +306,7 @@ fn every_panel_shows_up_while_running() {
     hud.world_mut().resource_mut::<SimRes>().skip_to = Some(100_000);
     hud.run(game_app::play::simulation::run::tick_sim);
     assert!(sim(&hud).outcome.is_some(), "前提: 走り終えた");
-    assert!(hud.is_visible("RESULT"), "結果の窓が出ていない");
+    assert!(hud.is_visible("実行結果"), "結果の窓が出ていない");
     assert!(
         hud.is_visible("料金（メーター別）"),
         "結果の窓に料金の内訳が出ていない"

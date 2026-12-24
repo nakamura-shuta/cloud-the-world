@@ -28,7 +28,13 @@ use serde_json::Value;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportError {
     /// JSONとして読めない
-    NotJson(String),
+    NotJson {
+        /// 1から数える。0 は「どこかは言えない」（空のファイルなど）
+        line: usize,
+        column: usize,
+        /// 読み手が言った理由（英語）。画面には出さない
+        detail: String,
+    },
     /// トップレベルがオブジェクトでない
     NotATemplate,
     /// `Resources` が無い。CFn で唯一の必須セクション
@@ -52,7 +58,24 @@ pub enum ImportError {
 impl std::fmt::Display for ImportError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ImportError::NotJson(e) => write!(f, "JSONとして読めない: {e}"),
+            // 理由は訳せる形で来ないので、直す場所を言う。項目名の綴りだけは見分けて助言する
+            ImportError::NotJson { line: 0, .. } => {
+                write!(f, "JSON として読めません。ファイルの中身を確認してください")
+            }
+            ImportError::NotJson {
+                line,
+                column,
+                detail,
+            } => {
+                write!(
+                    f,
+                    "JSON の{line}行目（{column}文字目の付近）を確認してください"
+                )?;
+                if detail.starts_with("key must be a string") {
+                    write!(f, "。項目名は二重引用符（\"）で囲みます")?;
+                }
+                Ok(())
+            }
             ImportError::NotATemplate => write!(f, "テンプレートがオブジェクトでない"),
             ImportError::MissingResources => {
                 write!(f, "Resources が無い（CFnで唯一の必須セクション）")
@@ -134,8 +157,11 @@ pub struct Imported {
 
 /// CFnテンプレート（JSON）を取り込む。
 pub fn import_cfn_template(json: &str) -> Result<Imported, ImportError> {
-    let root: Value =
-        serde_json::from_str(json).map_err(|e| ImportError::NotJson(e.to_string()))?;
+    let root: Value = serde_json::from_str(json).map_err(|e| ImportError::NotJson {
+        line: e.line(),
+        column: e.column(),
+        detail: e.to_string(),
+    })?;
     let Value::Object(top) = root else {
         return Err(ImportError::NotATemplate);
     };

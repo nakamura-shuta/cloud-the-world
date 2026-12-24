@@ -7,6 +7,7 @@ use bevy_egui::egui;
 use sim_core::NodeId;
 
 use crate::play::design::city::CityGraph;
+use crate::play::simulation::alarm::{self, CauseKind};
 use crate::play::simulation::run::SimRes;
 
 /// `ALERT` の窓を描く。選んだ建物は `selected` へ書き、寄せ先は返り値で返す
@@ -19,99 +20,94 @@ pub(crate) fn window(
     bindings: &iac_core::NodeBindings,
     proj: &crate::play::rendering::board_view::BoardProjection,
     selected: &mut Option<NodeId>,
-) -> Option<(i32, i32)> {
+) -> Option<NodeId> {
     // 警報の行を押したときの行き先
-    let mut focus_on: Option<(i32, i32)> = None;
+    let mut focus_on: Option<NodeId> = None;
     if s.outcome.is_none() && s.paused {
-        egui::Window::new("警報")
+        // 窓の名前で、直すものがあるか・再開するだけかを分ける
+        let title = if !s.config_problems.is_empty() {
+            "実行できません"
+        } else if s.alarm_kind.is_some() {
+            "警報"
+        } else {
+            "一時停止中"
+        };
+        egui::Window::new(title)
+            .id(egui::Id::new("alert"))
             .anchor(egui::Align2::CENTER_TOP, [0.0, 40.0])
             .collapsible(false)
             .resizable(false)
             .show(ctx, |ui| {
-                // 見出しは1つだけ（順位の判断は `alarm::headline`）
-                match s.alarm_kind {
-                    Some(crate::play::simulation::alarm::CauseKind::TimedOut) => {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 140, 60),
-                            "!! 時間ぎれ——Timeout をこえた呼び出しがあります !!",
-                        );
-                        // 短縮して成功しないことを言い切る（docs/22 §4.1）
-                        ui.label(
-                            "この呼び出しは失敗しています——Lambda が短くしてくれることはありません。\n\
-                             Timeout を上げるか、仕事を分けるか、メモリを増やして速くします。",
-                        );
+                // 1回も計算していないので、原因の一覧も無い
+                if !s.config_problems.is_empty() {
+                    for problem in &s.config_problems {
+                        ui.colored_label(egui::Color32::from_rgb(255, 80, 60), problem);
                     }
-                    Some(crate::play::simulation::alarm::CauseKind::GateClosed) => {
+                    ui.label("実際の AWS では作れない設定です。設計に戻り、「プロパティ」で直してください。");
+                    return;
+                }
+                let causes = s.last.as_ref().map_or_else(Vec::new, |r| {
+                    alarm::causes(&r.node_stats, &city.graph, bindings, &r.regions)
+                });
+                let remedy_of = |cause: &alarm::Cause| {
+                    let service = city
+                        .graph
+                        .node(cause.node)
+                        .map_or("", |n| n.service.service.as_str());
+                    alarm::remedy(cause.kind, service, s.sim.mission(), s.sim.catalog())
+                };
+
+                // 止めた理由と、いまの状態を分ける。止めた後に盤面を直せるので、混ぜると
+                // 「閉じています」と「開いています」が同時に出る
+                if let Some(kind) = s.alarm_kind {
+                    ui.weak("停止した理由");
+                    ui.colored_label(egui::Color32::from_rgb(255, 140, 60), kind.stopped_by());
+                    ui.separator();
+                    ui.weak("いますること");
+                    let closed = city.graph.nodes().iter().filter(|n| !n.gate_open).count();
+                    if kind == CauseKind::GateClosed && closed == 0 {
+                        // 直ったと断定しない——計算し直すまで、ほかの問題は見えない
                         ui.colored_label(
-                            egui::Color32::from_rgb(255, 80, 60),
-                            "!! 止まっています——門（赤いバー）が閉じています !!",
+                            egui::Color32::from_rgb(120, 220, 130),
+                            "通信を止めていた門は、すべて開きました。",
                         );
-                        // 警報は初回のみ自動停止するため、閉じた門の残数をここで見せて
-                        // 「一つ開けて安心して再開」する迷いを防ぐ（開けるたびに減る）
-                        let closed = city.graph.nodes().iter().filter(|n| !n.gate_open).count();
-                        if closed > 0 {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(255, 160, 80),
-                                format!("閉じている門: {closed}——赤い門を全部あけます。"),
-                            );
-                            ui.label(
-                                "閉じた Security Group ではじかれています。\n\
-                                 建物を押して門をあけ、SPACE で再開します。",
-                            );
-                        } else {
-                            ui.colored_label(
-                                egui::Color32::from_rgb(120, 220, 130),
-                                "門は全部あいています——SPACE で再開します。",
-                            );
+                        ui.label("「▶ 再開」（SPACE）を押して、結果を確認してください。");
+                    } else {
+                        // 自動で止めるのは最初の1回だけなので、残りの数を出す。出さないと、
+                        // 1つ開けて安心して再開する
+                        if kind == CauseKind::GateClosed {
+                            ui.label(format!("閉じている門: {closed}か所"));
                         }
+                        // 同じ種類の建物が並んでも、同じ文を繰り返さない
+                        let mut said: Vec<String> = Vec::new();
+                        for cause in causes.iter().filter(|c| c.kind == kind && c.on_board) {
+                            let text = remedy_of(cause);
+                            if !said.contains(&text) {
+                                ui.label(&text);
+                                said.push(text);
+                            }
+                        }
+                        // 原因の建物を取り外した後でも、することを空にしない
+                        if said.is_empty() {
+                            ui.label(kind.advice());
+                        }
+                        ui.weak("直したら「▶ 再開」（SPACE）を押してください。効果は再開後の計算で分かります。");
                     }
-                    Some(crate::play::simulation::alarm::CauseKind::QueuePiling) => {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 160, 60),
-                            "!! キューがたまっています——仕事がベルトに積まれています !!",
-                        );
-                        // 自動配線は無い（docs/47）ので「置けば繋がる」と言わない。
-                        // 同じ警報のホバー（`advice()`）と揃える（docs/50 §4.1 D-16）
-                        ui.label(
-                            "キューは受け取っていますが、処理する側がいません。\n\
-                             処理する側（Lambda など）を置き、キューから線を引いてから SPACE を押します。",
-                        );
-                    }
-                    Some(crate::play::simulation::alarm::CauseKind::ConcurrencyThrottled) => {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 160, 60),
-                            "!! 枠がいっぱいです——並行実行の上限に当たっています !!",
-                        );
-                        // 「タイプを上げろ」と言わない——枠で弾かれているときは効かない
-                        ui.label(
-                            "空いているスロットを待っています。\n\
-                             予約する並行数を上げるか、実行時間を短く（メモリを増やす）するか、\
-                             関数を分けてから SPACE を押します。",
-                        );
-                    }
-                    Some(crate::play::simulation::alarm::CauseKind::Overloaded) => {
-                        ui.colored_label(
-                            egui::Color32::from_rgb(255, 80, 60),
-                            "!! 容量ごえ——容量に当たった建物があります !!",
-                        );
-                        ui.label(
-                            "時間を止めています。左クリックで容量を足して、SPACE で再開します。",
-                        );
-                    }
-                    None => {
-                        ui.label("止まっています——SPACE で再開します。");
-                    }
+                } else {
+                    ui.label("「▶ 再開」（SPACE）で続きから動きます。");
                 }
 
                 // 原因の建物をここから開く。警報の種別で絞らない——同時に複数起きているのが
                 // 普通で、片方だけ直して再開するとすぐまた止まる
-                if let Some(r) = &s.last {
-                    let causes = crate::play::simulation::alarm::causes(&r.node_stats, &city.graph, bindings, &r.regions);
-                    if !causes.is_empty() {
-                        ui.separator();
-                        ui.weak("原因（押すとその建物を選びます）");
-                    }
-                    for cause in causes {
+                if !causes.is_empty() {
+                    ui.separator();
+                    ui.weak(if s.alarm_kind.is_some() {
+                        "止まったときの原因（押すとその建物を選びます）"
+                    } else {
+                        "いま起きている問題（押すとその建物を選びます）"
+                    });
+                }
+                for cause in causes {
                         let text = format!("{}  {}", cause.name, cause.detail);
                         // 盤面に居ないものは押させない——観測は直前の tick のもので、その後に
                         // 撤去されていることがある（押せると、存在しない `NodeId` が選択に残る）
@@ -126,14 +122,11 @@ pub(crate) fn window(
                             ui.weak(format!("{text}  — ほかの地域にあります"));
                             continue;
                         }
-                        if ui.button(text).on_hover_text(cause.kind.advice()).clicked() {
+                        if ui.button(text).on_hover_text(remedy_of(&cause)).clicked() {
                             *selected = Some(cause.node);
-                            // カメラも寄せる（盤面が広いと選ぶだけでは場所が分からない）。
-                            // `pos` ではなく `display_pos`（D-10）——描画・当たり判定と同じ位置を
-                            // 読まないと、`GLOBAL` 帯へ射影した建物で元のマスへ寄る
-                            focus_on = proj.display_pos(city, cause.node);
+                            // カメラも寄せる（盤面が広いと選ぶだけでは場所が分からない）
+                            focus_on = Some(cause.node);
                         }
-                    }
                 }
             });
     }

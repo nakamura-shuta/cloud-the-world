@@ -83,7 +83,7 @@ fn the_drop_zone_accepts_only_while_the_import_section_is_drawn() {
 #[test]
 fn the_region_badge_sits_below_the_top_bar() {
     let hud = Hud::sandbox();
-    let badge = hud.must_show("USERS").rect;
+    let badge = hud.must_show("リクエスト元  ").rect;
     let bar = top_bar(&hud);
     assert!(
         badge.min.y >= bar.max.y,
@@ -210,12 +210,12 @@ fn short_and_scrolled() -> Hud {
     hud
 }
 
-/// 未保存の印は FILE ボタンの字（●）に出て、左パネルを下まで送っても見える（docs/26 §5）
+/// 未保存の印は FILE ボタンの字に出て、左パネルを下まで送っても見える（docs/26 §5）
 #[test]
 fn the_unsaved_mark_stays_in_view_when_the_left_panel_is_scrolled() {
     let mut hud = short_and_scrolled();
     assert!(
-        hud.find("ファイル ●").is_none(),
+        hud.find("ファイル（未保存）").is_none(),
         "保存済みなのに印が出ている"
     );
     hud.world_mut()
@@ -223,17 +223,17 @@ fn the_unsaved_mark_stays_in_view_when_the_left_panel_is_scrolled() {
         .unsaved = true;
     hud.settle();
     assert!(
-        hud.is_visible("ファイル ●"),
+        hud.is_visible("ファイル（未保存）"),
         "未保存の印が見えない（字で出ていない・スクロールで流れた）: {:?}",
         hud.texts()
     );
-    hud.hover("ファイル ●");
+    hud.hover("ファイル（未保存）");
     assert!(
         hud.is_visible("未保存の変更があります"),
         "FILE ボタンが印の意味を説明していない: {:?}",
         hud.texts()
     );
-    hud.click("ファイル ●");
+    hud.click("ファイル（未保存）");
     assert!(
         hud.is_visible("未保存"),
         "FILE の中の保存の行に未保存と出ていない: {:?}",
@@ -283,7 +283,7 @@ fn the_board_notice_stays_in_view_when_the_left_panel_is_scrolled() {
 fn the_diagnostics_heading_stays_in_view_in_the_left_panel() {
     let hud = short_and_scrolled();
     assert!(
-        hud.is_visible("予測と相違 1"),
+        hud.is_visible("AWS で使うときの注意 1件"),
         "左パネルの診断の見出しが見えない: {:?}",
         hud.texts()
     );
@@ -302,7 +302,7 @@ fn the_diagnostics_heading_stays_in_view_in_the_inspector() {
         .find(|r| r.max.x >= hud.screen.max.x - 1.0 && r.min.x > 0.0)
         .expect("前提: インスペクタが開いた");
     assert!(
-        hud.is_visible_in("予測と相違 1", inspector),
+        hud.is_visible_in("AWS で使うときの注意 1件", inspector),
         "前提: インスペクタに見出しが出る"
     );
     // プロパティの節（IaC DETAILS）を開く——中身が伸び、下へ送れるようになる
@@ -310,7 +310,7 @@ fn the_diagnostics_heading_stays_in_view_in_the_inspector() {
     hud.click("プロパティ (");
     assert!(hud.texts().len() > closed, "前提: プロパティの節が開いた");
     assert!(
-        hud.is_visible_in("予測と相違 1", inspector),
+        hud.is_visible_in("AWS で使うときの注意 1件", inspector),
         "節を開いたら見出しが消えた"
     );
     hud.scroll(egui::pos2(1400.0, 380.0), -3000.0);
@@ -320,7 +320,7 @@ fn the_diagnostics_heading_stays_in_view_in_the_inspector() {
         hud.texts()
     );
     assert!(
-        hud.is_visible_in("予測と相違 1", inspector),
+        hud.is_visible_in("AWS で使うときの注意 1件", inspector),
         "インスペクタを下へ送ったら見出しが消えた: {:?}",
         hud.texts()
     );
@@ -358,11 +358,13 @@ fn the_diagnostics_frame_caps_its_height_and_keeps_the_heading_outside() {
     let ctx = egui::Context::default();
     let mut out = None;
     for _ in 0..2 {
-        out = Some(ctx.run_ui(Default::default(), |ctx| {
+        let mut o = ctx.run_ui(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let _ = frame(ui, "probe", &items, false);
             });
-        }));
+        });
+        o.textures_delta.clear();
+        out = Some(o);
     }
     let out = out.expect("回した");
     let mut texts = Vec::new();
@@ -386,7 +388,7 @@ fn the_diagnostics_frame_caps_its_height_and_keeps_the_heading_outside() {
     );
     let heading = texts
         .iter()
-        .find(|(t, _, _)| t.ends_with(" 40"))
+        .find(|(t, _, _)| t.ends_with(" 40件"))
         .unwrap_or_else(|| panic!("件数の見出しが無い: {texts:?}"));
     assert!(
         heading.1.max.y <= first.2.min.y + 1.0,
@@ -441,7 +443,7 @@ fn no_text_is_pushed_out_sideways_on_any_screen() {
             );
             if icon == "⚡" {
                 // 需要の点の行（入力欄2つと「消す」が横に並ぶ）を出す
-                hud.click("点を足す");
+                hud.click("需要を設定する時刻を追加");
                 hud.must_show("分に");
             }
             check(&hud, &format!("{w}: {icon}"));

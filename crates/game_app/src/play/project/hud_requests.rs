@@ -120,7 +120,7 @@ pub fn apply_hud_requests(
                     Ok(n) => iac.notices.post(
                         crate::play::diagnostics::notice::Topic::Board,
                         crate::play::diagnostics::notice::NoticeStyle::Success,
-                        format!("既定ネットワークを {n} 件戻しました"),
+                        format!("ネットワーク部品を {n}件追加しました"),
                     ),
                     // 断られたことを黙らせない——理由には次の手が入っている
                     Err(why) => iac.notices.post(

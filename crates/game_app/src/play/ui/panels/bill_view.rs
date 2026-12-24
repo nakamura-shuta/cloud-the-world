@@ -18,19 +18,22 @@ pub(crate) fn node_cost_breakdown(
     node_costs: &[(sim_core::NodeId, f64)],
     total: f64,
     city: &CityGraph,
+    // 同じ種類の建物が並んでも区別できるように、論理IDを添える（警報と同じ呼び名）
+    bindings: &iac_core::NodeBindings,
     catalog: &Catalog,
 ) {
     let mut rows: Vec<(String, f64)> = node_costs
         .iter()
         .map(|(id, usd)| {
             let label = match city.graph.node(*id) {
-                Some(n) => {
+                Some(_) => {
                     // リージョンを併記する（同じサービスが別リージョンに在るとき区別できないため）
                     let region = city
                         .effective_region(catalog, *id)
                         .map(|r| format!(" @{r}"))
                         .unwrap_or_else(|| " @edge".into());
-                    format!("{} {}{}", n.service.service, n.service.variant, region)
+                    let name = crate::play::placement::naming::building(&city.graph, bindings, *id);
+                    format!("{name}{region}")
                 }
                 None => format!("#{}", id.0),
             };

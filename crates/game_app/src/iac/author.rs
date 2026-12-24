@@ -849,11 +849,11 @@ impl std::fmt::Display for RestoreConflict {
                 expected,
             } => write!(
                 f,
-                "{id} は {existing} として在ります（既定では {expected}）。復元しません"
+                "{id} は {existing} として在ります（既定では {expected}）。追加しません"
             ),
             Self::ForeignVpc(id) => write!(
                 f,
-                "この盤面には別の VPC（{id}）が在ります。既定ネットワークを足すと VPC が2つになるため、復元しません"
+                "この盤面には別の VPC（{id}）が在ります。既定の部品を足すと VPC が2つになるため、追加しません"
             ),
         }
     }

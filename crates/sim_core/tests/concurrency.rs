@@ -556,6 +556,11 @@ fn reserving_more_than_the_account_is_refused() {
         validate_reservations(limits, 1100).is_ok(),
         "ちょうどは通る"
     );
+    // 左パネルに出る。VPC や Subnet の枠と読み違えない言い方にする
+    assert_eq!(
+        validate_reservations(limits, 1000).unwrap_err().to_string(),
+        "予約した同時実行数の合計（1100）が、この地域の同時実行数の上限（1000）を超えています"
+    );
 }
 
 #[test]

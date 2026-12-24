@@ -111,19 +111,19 @@ impl Badge {
     /// 言葉は「この項目に何ができるか」で選ぶ。`state` の `✅` は「シムが使っている」ではなく
     /// 「設定できる」の意味（`edit::editable` が `state` から編集の可否を決める）。
     /// `✅` でも `sim_effect` は `🔨` が普通（docs/15）なので、「効く」と書くと
-    /// 同じ行の「予測に未反映」と矛盾して見える。
+    /// 同じ行の「予測には使いません」と矛盾して見える。
     pub fn mark(&self) -> &'static str {
         match self {
             Badge::Modeled => "設定できる",
             Badge::HeldOnly => "表示のみ",
             Badge::ImportOnly => "実状態から取り込み",
-            Badge::NotHeld => "秘密（保存しない）",
-            Badge::NotImplemented => "予測に未反映",
-            Badge::CreateOnly => "作り直しになる",
-            Badge::NotReadableBack => "読み戻し不可",
+            Badge::NotHeld => "機密値（保存しない）",
+            Badge::NotImplemented => "予測には使いません",
+            Badge::CreateOnly => "AWS で更新時に置換",
+            Badge::NotReadableBack => "AWS から取得不可",
             Badge::Required => "必須",
             Badge::Deprecated => "非推奨",
-            Badge::MayContainSecret => "秘密混入注意",
+            Badge::MayContainSecret => "機密値の混入に注意",
             Badge::Unknown => "未対応",
         }
     }
@@ -134,13 +134,19 @@ impl Badge {
             // 編集できないことまで言う（docs/18 §5.5.1）
             Badge::HeldOnly => "値は見えますが、編集できません（予測にも効きません）",
             Badge::ImportOnly => "実状態から取り込むだけの値です（書き出しません）",
-            Badge::NotHeld => "秘密なので、値そのものを保存しません",
-            Badge::NotImplemented => "実物では効きますが、予測はまだ見ていません",
-            Badge::CreateOnly => "変えられますが、実物では作り直し（置き換え）になります",
-            Badge::NotReadableBack => "実アカウントからは読み戻せません",
+            Badge::NotHeld => "機密値なので、値そのものを保存しません",
+            Badge::NotImplemented => {
+                "AWS では効きますが、このゲームの予測には使いません（値は設計図には残ります）"
+            }
+            Badge::CreateOnly => {
+                "値は変えられます。AWS に反映するときは、古いリソースを消して作り直す変更になります"
+            }
+            Badge::NotReadableBack => {
+                "AWS のアカウントからは値を取得できません（ゲームの保存とは関係ありません）"
+            }
             Badge::Required => "空にできません",
             Badge::Deprecated => "非推奨ですが、設定はできます",
-            Badge::MayContainSecret => "秘密が混ざりうるため、値を伏せて表示します",
+            Badge::MayContainSecret => "機密値が混ざりうるため、値を伏せて表示します",
             Badge::Unknown => {
                 "台帳にない項目です。値は保持しますが、意味が分からないので編集できません"
             }
@@ -154,8 +160,8 @@ impl Badge {
 ///
 /// | | 出し方 |
 /// |---|---|
-/// | 予約済み | `この関数: 9 / 12 slots` |
-/// | 未予約 | `この関数: 9 slots ／ 東京の共有未予約プール: 使用 980 / 988 slots` |
+/// | 予約済み | `この関数 9 ／ 上限 12` |
+/// | 未予約 | `この関数 9 ／ 東京で共有している分は 980 / 988 を使用中` |
 ///
 /// `並行実行 1000/1000` とだけ書くと、未予約の関数に個別上限があるように読め、
 /// 「この関数の上限を上げれば直る」という誤った対処へ誘導する。
@@ -170,17 +176,17 @@ pub fn concurrency_detail(
 ) -> String {
     match reserved {
         // 予約済み: 個別上限があるので、その分母で話が閉じる
-        Some(limit) => format!("この関数: {in_flight:.0} / {limit} slots"),
+        Some(limit) => format!("この関数 {in_flight:.0} ／ 上限 {limit}"),
         // 未予約: 個別上限が無い。共有プールの使用量を併記しないと理由にならない
         None => match regions.iter().find(|r| r.nodes.contains(&id)) {
             Some(pool) => format!(
-                "この関数: {in_flight:.0} slots ／ {}の共有未予約プール: 使用 {:.0} / {:.0} slots",
+                "この関数 {in_flight:.0} ／ {}で共有している分は {:.0} / {:.0} を使用中",
                 pool.region.as_deref().unwrap_or("このリージョン"),
                 pool.unreserved_used,
                 pool.unreserved_pool
             ),
             // 観測が届いていない（撤去済みなど）。数を作らない
-            None => format!("この関数: {in_flight:.0} slots"),
+            None => format!("この関数 {in_flight:.0}"),
         },
     }
 }
@@ -276,6 +282,19 @@ pub struct Utilization {
     /// 止まっているか（`0%` と出す状態）。盤面の灯りも同じ境目を使う（docs/50 §4.2 判断4）
     /// ——2箇所で決めると、`0%` と出ているのに点いている建物ができる。
     pub idle: bool,
+}
+
+/// 建物の負荷を字だけで言う（色に頼らない）。上限を超えたら、何の 125% なのかと、
+/// どれだけ超えたかを添える——「125% 超過」だと、上限の2.25倍とも読める。
+pub fn load_text(u: f64) -> String {
+    let t = utilization(u);
+    if !t.over {
+        return t.text;
+    }
+    match ((u - 1.0) * 100.0).round() as i64 {
+        0 => format!("上限の{}をわずかに超えています", t.text),
+        over => format!("上限の{}（{over}%オーバー）", t.text),
+    }
 }
 
 /// 利用率（`1.0` = 容量ちょうど）を画面の字にする。
@@ -500,23 +519,21 @@ pub fn security_model(service: &str) -> SecurityModel {
     }
 }
 
-/// S3の公開状態。4値が正本、これは導出（docs/18 §5.1）。
+/// S3 の公開ブロック設定（`PublicAccessBlockConfiguration` の4値）から言えること。
 ///
-/// ```text
-/// gate_open = !(BlockPublicAcls && BlockPublicPolicy
-///               && IgnorePublicAcls && RestrictPublicBuckets)
-/// ```
-///
-/// 4値が揃っていなければ「不明」——一部だけで判断すると、未設定の項目を
-/// 「ブロックしている」と誤って表示する。
+/// 実際に外からアクセスできるかは言えない——バケットポリシーやアカウント側の設定も関わる。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PublicAccess {
-    /// 4値すべて true ＝ 公開経路を塞いでいる
-    FullyBlocked,
-    /// 1つでも false ＝ 公開されうる
-    Open,
-    /// 4値が揃っていない（未設定を含む）
-    Unknown,
+    /// 4項目すべて有効
+    AllOn,
+    /// 1項目以上が無効
+    SomeOff,
+    /// 設定そのものが無い
+    NotSet,
+    /// 書いていない項目がある（書いてある項目は有効）
+    Incomplete,
+    /// 参照式があって決められない
+    Expression,
 }
 
 /// `PublicAccessBlockConfiguration` の4値。潰さずに持つ（docs/15「Bが満たすべき制約」§1）。
@@ -527,27 +544,27 @@ pub const PUBLIC_ACCESS_KEYS: [&str; 4] = [
     "RestrictPublicBuckets",
 ];
 
-/// バケットのプロパティから公開状態を導出する。
+/// バケットのプロパティから、公開ブロック設定の状態を導出する。
 pub fn public_access(bucket: Option<&PropertyBag>) -> PublicAccess {
-    let Some(bag) = bucket else {
-        return PublicAccess::Unknown;
+    let conf = match bucket.and_then(|b| b.get("PublicAccessBlockConfiguration")) {
+        Some(CfnValue::Map(conf)) => conf,
+        Some(_) => return PublicAccess::Expression,
+        None => return PublicAccess::NotSet,
     };
-    let Some(CfnValue::Map(conf)) = bag.get("PublicAccessBlockConfiguration") else {
-        return PublicAccess::Unknown;
-    };
-    let mut all_blocked = true;
-    for key in PUBLIC_ACCESS_KEYS {
-        match conf.get(key) {
-            Some(CfnValue::Bool(true)) => {}
-            Some(CfnValue::Bool(false)) => all_blocked = false,
-            // 参照式・未設定は決められない（`iac_core::deps` と同じ規律）
-            _ => return PublicAccess::Unknown,
-        }
-    }
-    if all_blocked {
-        PublicAccess::FullyBlocked
+    let values = PUBLIC_ACCESS_KEYS.map(|key| conf.get(key));
+    // 1つ無効だと分かれば、ほかが読めなくても言える
+    if values.contains(&Some(&CfnValue::Bool(false))) {
+        PublicAccess::SomeOff
+    } else if values
+        .iter()
+        .flatten()
+        .any(|v| !matches!(v, CfnValue::Bool(_)))
+    {
+        PublicAccess::Expression
+    } else if values.contains(&None) {
+        PublicAccess::Incomplete
     } else {
-        PublicAccess::Open
+        PublicAccess::AllOn
     }
 }
 
@@ -612,7 +629,7 @@ impl ResourceInstance {
     /// 並べると「壊れている」に見えるので、置き場所が無いことを言う（docs/18 §5.7）。
     pub fn unbound_note(&self) -> Option<&'static str> {
         self.logical_id.is_none().then_some(
-            "この型のリソースはこのノードにありません（定義だけの表示です）。\
+            "この型のリソースはこの建物にありません（定義だけの表示です）。\
              設定するには、この型を含む構成を取り込んでください",
         )
     }

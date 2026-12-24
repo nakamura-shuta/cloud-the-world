@@ -22,6 +22,12 @@ use crate::play::input::wiring::{SelectedEdge, wiring_allowed};
 use crate::play::placement::{SelectedNode, SelectedService};
 use crate::play::simulation::run::SimRes;
 
+/// 依頼と達成条件を左パネルの先頭に固定する、最小の高さ（px）。
+///
+/// 固定するぶん（依頼3行・達成条件・診断の枠・下端の道具）は合わせて 400px ほどあり、
+/// これより低いと、送れる欄に建物の一覧がほとんど残らない。
+const MISSION_HEAD_MIN_HEIGHT: f32 = 600.0;
+
 /// パレットの画面側の状態（選択そのものは `SelectedService`）。
 ///
 /// 盤面の状態ではないので `BoardSelection` には入れない——
@@ -254,6 +260,14 @@ pub fn ui(
         arrange,
     );
     requests.arrange = top.arrange;
+    // 切り替えると建物が消えたように見える——その場で言う
+    if top.switched_region {
+        iac.notices.post(
+            crate::play::diagnostics::notice::Topic::Board,
+            crate::play::diagnostics::notice::NoticeStyle::Success,
+            "表示・配置先の地域を切り替えました。既存の建物は移動しません",
+        );
+    }
     // 未保存のまま離れるときだけ訊く（docs/50 §4.2 判断6）——戻ると `enter_sandbox` が
     // 正本・上書き・保存状態を落とすので、その回の作業が消える
     if top.go_missions {
@@ -283,6 +297,19 @@ pub fn ui(
             source.is_sandbox(),
         );
     }
+    // 未保存のまま盤面を丸ごと置き換える確認。頼んだ系統（読み込み・取り込み・読み直し）が開く
+    if screen
+        .dialog
+        .is_open(crate::dialogs::FrontWindow::ConfirmReplace)
+    {
+        let answer =
+            crate::play::ui::windows::confirm::replace_window(ctx, &screen.pending_replace);
+        crate::play::ui::windows::confirm::settle_replace(
+            answer,
+            &mut screen.dialog,
+            &mut screen.pending_replace,
+        );
+    }
     // 画面の切替はここで当てる（docs/42 段2）——上部バーの中で書くと、後続のパネルが
     // 切り替わった後の前提で描かれる。位置は左パネルより前
     if top.go_overview {
@@ -299,27 +326,101 @@ pub fn ui(
         // 320: 最長のサービス行が 260 では折り返した（2026-07-30 利用者指摘）
         .exact_size(320.0)
         .show(&mut root, |ui| {
+            // --- 依頼と達成条件（2026-12-24 UI チェック 6）---
+            //
+            // ミッションでは先頭に固定する——何を作るのかより先に注意が並ぶと、それを解くのが
+            // 依頼に見える。低い画面では固定しない（建物の一覧が潰れて選べなくなる）。
+            let head_on_top =
+                !source.is_sandbox() && ui.available_height() >= MISSION_HEAD_MIN_HEIGHT;
+            if head_on_top {
+                crate::play::ui::panels::left_input::mission_head(ui, m);
+                crate::play::ui::panels::left_input::goals(ui, m, sim.as_deref());
+                ui.separator();
+            }
             // --- 診断の要約枠（docs/24 §6）---
             //
             // スクロールの外に置く——中に置くと、長い左パネルでは画面外へ流れ、
             // egui が描画そのものを省く（「畳んでいると見えない」と同じ不具合）。
             // フェーズでもサンドボックスでも絞らない（空なら1行も描かない）。
+            // AWS で使うときだけの注意は、下端の書き出しのそばへ分ける。
             //
             // 戻り値は要求だけ（docs/25 §3・docs/64 段A）——上書きは既存の器へ、消すは確認の窓へ。
-            //
-            // --- いま書き出せるか（docs/14 の 14b ⓒ）---
-            //
-            // 枠の外・見出しの上に出す（止まる理由が他の件に埋もれないように）。
-            // `heading` に混ぜない——インスペクタの枠も通るので、建物を選んだときにも出てしまう。
-            // 判定は既に出ている診断を数えるだけ（`diagnostics::blocks_export` が code ごとに決める）。
-            ui.weak(crate::play::diagnostics::export_line(&diagnostics));
-            match crate::play::diagnostics::frame(
+            let found = crate::play::diagnostics::split_summary(&diagnostics);
+            let mut asked = crate::play::diagnostics::frame(
                 ui,
                 "diag_summary",
-                &crate::play::diagnostics::summary(&diagnostics),
+                &found.board,
                 // 要約枠からは飛べる（14b ⓑ）
                 true,
-            ) {
+            );
+            // --- 盤面の報せ（docs/24 §7.1・docs/50 §4.2 判断9）---
+            //
+            // スクロールの外（診断の要約枠と同じ理由）。
+            crate::play::ui::panels::left_input::board_notices(ui, iac.notices.on_the_board());
+            // --- FILE を開くボタン（docs/26 契約5）---
+            //
+            // パネルの下端に固定する（未保存の印が見えないと、保存を押し忘れる）。
+            // 中身（SAVE・LOAD・IaC 取り込み・書き出し）は窓の中にあり、左パネルに
+            // 常設の節は置かない。ミッションでも出す（docs/20 §1.8）。窓の中で何を出すかは
+            // `windows::file` が決める（ここで判断すると2箇所になる）。
+            //
+            // 常設の入口（FILE・さがす・処理能力・負荷）は横に並べる。どれも窓を開くだけの小さな入口。
+            // 書き出しに関することは、書き出しの入口のそばにまとめる。
+            egui::Panel::bottom("left_tools")
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    ui.add_space(4.0);
+                    // 字を付けたので、未保存と出ると1行に入らない——折り返す
+                    ui.horizontal_wrapped(|ui| {
+                        crate::play::ui::windows::file::file_button(
+                            ui,
+                            &mut screen.dialog,
+                            save.state.unsaved,
+                        );
+                        // --- さがす（docs/65 §6）---
+                        //
+                        // 常設する（利用者判断）——キーボードだけでは見つからない。
+                        if crate::play::ui::windows::search::search_button(ui, &mut screen.dialog) {
+                            crate::play::ui::windows::search::open(
+                                &mut screen.dialog,
+                                &mut iac.search,
+                            );
+                        }
+                        // --- 処理能力（docs/66 §6）---
+                        //
+                        // 常設する（利用者判断・理由は 🔍 と同じ）。どちらも見るための道具なので隣に置く。
+                        if crate::play::ui::windows::capacity::capacity_button(ui, &screen.dialog) {
+                            iac.capacity.open = true;
+                        }
+                        // --- 負荷（docs/66 の決めること8）---
+                        //
+                        // 📊 の隣（「見る」と「入れる」を並べる）。打ちかけは開いたときに盤面から作る。
+                        if crate::play::ui::windows::load::load_button(ui, &screen.dialog) {
+                            *iac.load_draft = crate::play::design::load::LoadDraft::from_board(
+                                city,
+                                &catalog.0,
+                                &iac.curve.0,
+                                // シナリオの需要はミッションでは触らせない（docs/61 §5.2a）——
+                                // 作者が書いた需要は作者のもの（docs/66 の決めること4 と同じ規律）
+                                source.is_sandbox().then_some(m.demand.as_slice()),
+                            );
+                            screen.dialog.open(crate::dialogs::FrontWindow::Load);
+                        }
+                    });
+                    // --- いま書き出せるか（docs/14 の 14b ⓒ）---
+                    //
+                    // 判定は既に出ている診断を数えるだけ（`diagnostics::blocks_export` が code ごとに決める）。
+                    ui.weak(crate::play::diagnostics::export_line(&diagnostics));
+                    for row in [
+                        crate::play::diagnostics::export_reasons(ui, &found.export),
+                        crate::play::diagnostics::aws_notes(ui, &found.aws, source.is_sandbox()),
+                    ] {
+                        if row != crate::play::diagnostics::RowAction::None {
+                            asked = row;
+                        }
+                    }
+                });
+            match asked {
                 crate::play::diagnostics::RowAction::OpenOverride(id) => {
                     open_override = Some(id);
                 }
@@ -332,52 +433,6 @@ pub fn ui(
                 }
                 crate::play::diagnostics::RowAction::None => {}
             }
-            // --- 盤面の報せ（docs/24 §7.1・docs/50 §4.2 判断9）---
-            //
-            // スクロールの外（診断の要約枠と同じ理由）。
-            crate::play::ui::panels::left_input::board_notices(ui, iac.notices.on_the_board());
-            // --- FILE を開くボタン（docs/26 契約5）---
-            //
-            // スクロールの外に置く（未保存の印が見えないと、保存を押し忘れる）。
-            // 中身（SAVE・LOAD・IaC 取り込み・書き出し）は窓の中にあり、左パネルに
-            // 常設の節は置かない。ミッションでも出す（docs/20 §1.8）。窓の中で何を出すかは
-            // `windows::file` が決める（ここで判断すると2箇所になる）。
-            //
-            // 常設の入口（FILE・さがす・処理能力・負荷）は横に並べる——縦に積むと
-            // 左パネルの上を食い、診断の要約枠が下がる。どれも窓を開くだけの小さな入口。
-            ui.horizontal(|ui| {
-                crate::play::ui::windows::file::file_button(
-                    ui,
-                    &mut screen.dialog,
-                    save.state.unsaved,
-                );
-                // --- さがす（docs/65 §6）---
-                //
-                // 常設する（利用者判断）——キーボードだけでは見つからない。
-                if crate::play::ui::windows::search::search_button(ui, &mut screen.dialog) {
-                    crate::play::ui::windows::search::open(&mut screen.dialog, &mut iac.search);
-                }
-                // --- 処理能力（docs/66 §6）---
-                //
-                // 常設する（利用者判断・理由は 🔍 と同じ）。どちらも見るための道具なので隣に置く。
-                if crate::play::ui::windows::capacity::capacity_button(ui, &screen.dialog) {
-                    iac.capacity.open = true;
-                }
-                // --- 負荷（docs/66 の決めること8）---
-                //
-                // 📊 の隣（「見る」と「入れる」を並べる）。打ちかけは開いたときに盤面から作る。
-                if crate::play::ui::windows::load::load_button(ui, &screen.dialog) {
-                    *iac.load_draft = crate::play::design::load::LoadDraft::from_board(
-                        city,
-                        &catalog.0,
-                        &iac.curve.0,
-                        // シナリオの需要はミッションでは触らせない（docs/61 §5.2a）——
-                        // 作者が書いた需要は作者のもの（docs/66 の決めること4 と同じ規律）
-                        source.is_sandbox().then_some(m.demand.as_slice()),
-                    );
-                    screen.dialog.open(crate::dialogs::FrontWindow::Load);
-                }
-            });
             if source.is_sandbox() {
                 // --- 既定ネットワークを戻す（docs/63 §2）---
                 //
@@ -386,7 +441,10 @@ pub fn ui(
                 if let crate::iac::author::RestorePlan::Restorable(missing) =
                     crate::iac::author::plan_restore(design.resources())
                     && ui
-                        .button(format!("既定ネットワークを戻す（{}件）", missing.len()))
+                        .button(format!(
+                            "不足しているネットワーク部品を追加（{}件）",
+                            missing.len()
+                        ))
                         .clicked()
                     && !screen.dialog.any_open()
                 {
@@ -404,9 +462,15 @@ pub fn ui(
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    // 中身は `panels::left_input::mission_head`（docs/42 §2.7）。スキップ要求は
-                    // 返り値で受ける（パネルはシムに書かない。実処理は `run::tick_sim`）
-                    let skip_to = crate::play::ui::panels::left_input::mission_head(
+                    // 中身は `panels::left_input`（docs/42 §2.7）
+                    if !head_on_top {
+                        crate::play::ui::panels::left_input::mission_head(ui, m);
+                        if !source.is_sandbox() {
+                            crate::play::ui::panels::left_input::goals(ui, m, sim.as_deref());
+                        }
+                    }
+                    // スキップ要求は返り値で受ける（パネルはシムに書かない。実処理は `run::tick_sim`）
+                    let skip_to = crate::play::ui::panels::left_input::clock(
                         ui,
                         m,
                         injected_rps,
@@ -451,10 +515,7 @@ pub fn ui(
                     match crate::play::ui::panels::left_input::services(
                         ui,
                         m,
-                        city,
                         &catalog.0,
-                        sim.as_deref(),
-                        source.is_sandbox(),
                         &mut palette_ui.filter,
                         &sel.service.0.clone(),
                     ) {
@@ -463,6 +524,15 @@ pub fn ui(
                             sel.service.0 = next;
                         }
                     }
+
+                    crate::play::ui::panels::left_input::observations(
+                        ui,
+                        m,
+                        city,
+                        &catalog.0,
+                        sim.as_deref(),
+                        source.is_sandbox(),
+                    );
 
                     // --- 配線 ---
                     crate::play::ui::panels::left_readonly::wiring_summary(ui, city, can_wire);
@@ -587,7 +657,7 @@ pub fn ui(
     }
     // --- 処理能力の総覧（docs/66 §6）---
     //
-    // `go_to_node` を当てる直前に描く——行から建物へ行く経路を1本に保つ（総覧専用の
+    // `go_to_node` を当てる前に描く——行から建物へ行く経路を1本に保つ（総覧専用の
     // 切替・選択・カメラを作らない）。中身は毎フレーム組み直す（索引を持たない）。
     {
         let here = match &*screen.view {
@@ -605,20 +675,6 @@ pub fn ui(
             crate::play::ui::windows::capacity::window(ctx, &mut iac.capacity, &overview, here)
         {
             go_to_node = Some(node);
-        }
-    }
-    // 建物へ行く（14b ⓑ）: 切替 → 選択 → カメラ。入口ごとに作らない
-    if let Some(node) = go_to_node {
-        if let Some(r) = city.effective_region(&catalog.0, node)
-            && !matches!(&*screen.view, crate::play::rendering::board_view::BoardView::Region(here) if here == r)
-        {
-            *screen.view = crate::play::rendering::board_view::BoardView::Region(r.to_owned());
-        }
-        *sel.node = crate::play::placement::SelectedNode(Some(node));
-        // 建物と線の選択は排他（`wiring` の線を押したときと対）——残すと右パネルが線のまま
-        sel.edge.0 = None;
-        if let Some(&cell) = city.pos.get(&node) {
-            view.focus.0 = Some(crate::play::design::city::cell_to_world(cell));
         }
     }
     if let Some(logical) = iac.sim.target.0.clone() {
@@ -694,22 +750,36 @@ pub fn ui(
             &hits,
             here,
         ) {
-            // 盤面に在る——切替 → 選択 → カメラ（docs/65 §4 系統A）
-            crate::play::ui::windows::search::Answer::Go { node, cell, region } => {
-                if let Some(r) = region
-                    && !matches!(&*screen.view, crate::play::rendering::board_view::BoardView::Region(here) if here == &r)
-                {
-                    *screen.view = crate::play::rendering::board_view::BoardView::Region(r);
-                }
-                *sel.node = crate::play::placement::SelectedNode(Some(node));
-                // 建物と線の選択は排他（上の「建物へ行く」と同じ）
-                sel.edge.0 = None;
-                view.focus.0 = Some(crate::play::design::city::cell_to_world(cell));
+            // 盤面に在る（docs/65 §4 系統A）——当てるのは下の1か所
+            crate::play::ui::windows::search::Answer::Go(node) => {
+                go_to_node = Some(node);
             }
             // 盤面に無いものは押せない行——当てる答えが無い（`windows::search` の注記）
             crate::play::ui::windows::search::Answer::Waiting
             | crate::play::ui::windows::search::Answer::Close => {}
         }
+    }
+
+    // 建物へ行く（14b ⓑ）: 切替 → 選択 → カメラ。診断・総覧・検索の入口ごとに作らない
+    if let Some(node) = go_to_node {
+        use crate::play::rendering::board_view::BoardView;
+        let region = match city.effective_region(&catalog.0, node) {
+            Some(r) => Some(r),
+            // `GLOBAL` 帯は地域の画面にだけ出る。概要からは、直前に見ていた地域へ入る
+            None if matches!(&*screen.view, BoardView::Overview) => {
+                Some(sandbox.place_region.as_str())
+            }
+            None => None,
+        };
+        if let Some(r) = region
+            && !matches!(&*screen.view, BoardView::Region(here) if here == r)
+        {
+            *screen.view = BoardView::Region(r.to_owned());
+        }
+        *sel.node = crate::play::placement::SelectedNode(Some(node));
+        // 建物と線の選択は排他（`wiring` の線を押したときと対）——残すと右パネルが線のまま
+        sel.edge.0 = None;
+        view.focus.0 = Some(node);
     }
 
     // --- ネットワーク部品の操作（docs/37 段3）---
@@ -814,6 +884,7 @@ pub fn ui(
         &mut iac.load_draft,
         city,
         &catalog.0,
+        &design.bindings,
         // ミッションでは倍率の節を出さない（決めること4。出すと効かない欄になる）
         source.is_sandbox(),
         // 需要は「サンドボックス」かつ「設計中」だけ（docs/61 §5.2a。走行中のシムには届かない）
@@ -869,8 +940,8 @@ pub fn ui(
             &screen.projection,
             &mut sel.node.0,
         );
-        if let Some(cell) = focus_on {
-            view.focus.0 = Some(crate::play::design::city::cell_to_world(cell));
+        if focus_on.is_some() {
+            view.focus.0 = focus_on;
         }
     }
 
@@ -880,7 +951,14 @@ pub fn ui(
     // `Command` を通す（docs/50 §4.4 C-1）——`next.set` を直に呼ぶと、
     // `BackToDesign` に処理が増えたときここだけ抜ける
     if let Some(s) = sim.as_ref()
-        && crate::play::ui::panels::result::window(ctx, s, city, &catalog.0, source.is_sandbox())
+        && crate::play::ui::panels::result::window(
+            ctx,
+            s,
+            city,
+            &design.bindings,
+            &catalog.0,
+            source.is_sandbox(),
+        )
     {
         crate::play::apply_command(
             crate::play::input::controls::Command::BackToDesign,

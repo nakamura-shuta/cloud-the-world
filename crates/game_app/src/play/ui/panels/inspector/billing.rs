@@ -33,7 +33,7 @@ pub(crate) fn detail_billing(ui: &mut egui::Ui, def: &sim_core::ServiceDef, vari
                 .on_hover_text(if approx.is_empty() {
                     "実額（出典あり）"
                 } else {
-                    "近似。理由は catalog-provenance.md"
+                    "概算の料金です。実際の請求とは異なることがあります"
                 });
             }
         });
@@ -51,7 +51,7 @@ pub(crate) fn variant_summary(ui: &mut egui::Ui, def: &sim_core::ServiceDef, var
     // 型は SIMULATION 節が言う（同じ事実を2か所に書かない）
     match def.variant(variant) {
         Some(v) => ui.weak(format!(
-            "{:.0} rps  {}",
+            "処理能力の目安 {:.0}件/秒  {}",
             v.capacity_rps,
             price_label(def, v)
         )),

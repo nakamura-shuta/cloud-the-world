@@ -100,7 +100,7 @@ fn a_piling_queue_shows_how_much_is_stuck() {
         &NodeBindings::default(),
         &[],
     );
-    assert_eq!(found[0].detail, "滞留 4200");
+    assert_eq!(found[0].detail, "処理待ち 4200件");
     assert_eq!(found[0].kind, CauseKind::QueuePiling);
 }
 
@@ -378,12 +378,12 @@ fn a_throttled_function_is_named_with_its_share_of_the_pool() {
     assert_eq!(found[0].kind, CauseKind::ConcurrencyThrottled);
     assert_eq!(found[0].name, "lambda mem-128", "どの関数か分からない");
     assert!(
-        found[0].detail.contains("この関数: 9 slots"),
+        found[0].detail.contains("この関数 9"),
         "関数自身の値が出ていない: {}",
         found[0].detail
     );
     assert!(
-        found[0].detail.contains("使用 980 / 988 slots"),
+        found[0].detail.contains("980 / 988 を使用中"),
         "共有プールの分母が unreserved_pool になっていない（枠1000と混同）: {}",
         found[0].detail
     );
@@ -410,9 +410,9 @@ fn a_reserved_function_is_shown_against_its_own_limit() {
         ..ok(0)
     }];
     let found = causes(&stats, &graph, &NodeBindings::default(), &[pool(&[0])]);
-    assert_eq!(found[0].detail, "この関数: 12 / 12 slots");
+    assert_eq!(found[0].detail, "この関数 12 ／ 上限 12");
     assert!(
-        !found[0].detail.contains("プール"),
+        !found[0].detail.contains("共有"),
         "予約済みなのに共有プールを持ち出している: {}",
         found[0].detail
     );
@@ -586,5 +586,48 @@ fn the_headline_does_not_invent_its_own_order() {
                 "{a:?} と {b:?} が同時のとき rank に従っていない"
             );
         }
+    }
+}
+
+/// 過負荷の対処は、その依頼で許されている操作だけを言う（2026-12-24 UI チェック 02）。
+///
+/// 置ける → 追加する／設定だけ変えられる → タイプを変える／どちらも駄目 → ほかの建物を見る
+#[test]
+fn the_overload_remedy_only_offers_what_the_mission_allows() {
+    use game_app::play::simulation::alarm::remedy;
+    let catalog = sim_core::Catalog::slice_default();
+    let mission = |file: &str| {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/missions")
+            .join(file);
+        sim_core::Mission::from_ron(&std::fs::read_to_string(path).unwrap()).unwrap()
+    };
+    let say = |file: &str, service: &str| {
+        remedy(CauseKind::Overloaded, service, &mission(file), &catalog)
+    };
+
+    let add = say("mission01.ron", "ec2");
+    assert!(add.contains("追加"), "{add}");
+    let tune = say("mission03.ron", "cloudfront");
+    assert!(
+        tune.contains("タイプ") && !tune.contains("追加"),
+        "置けない建物を足せと言う: {tune}"
+    );
+    let neither = say("mission01.ron", "rds");
+    assert!(
+        !neither.contains("追加") && neither.contains("この依頼では"),
+        "許されていない操作を勧める: {neither}"
+    );
+}
+
+/// 停止中は「プロパティ」を編集できないので、設計に戻ってからと言う
+#[test]
+fn remedies_in_the_properties_say_to_go_back_to_the_design() {
+    for kind in [CauseKind::ConcurrencyThrottled, CauseKind::TimedOut] {
+        assert!(
+            kind.advice().contains("設計に戻り"),
+            "停止中にできない操作を、そのまま勧める: {}",
+            kind.advice()
+        );
     }
 }

@@ -309,7 +309,7 @@ fn an_empty_section_is_not_shown_at_all() {
         !sections.iter().any(|(h, _)| h.contains("引けなかった")),
         "何も引けなかったわけではないのに出ている"
     );
-    assert!(!sections.iter().any(|(h, _)| h.contains("秘密")));
+    assert!(!sections.iter().any(|(h, _)| h.contains("機密値")));
 }
 
 #[test]
@@ -327,9 +327,9 @@ fn a_dropped_secret_is_shown_with_the_export_consequence() {
     let sections = summarize(&out.build, &out.import, None);
     let (head, lines) = sections
         .iter()
-        .find(|(h, _)| h.contains("秘密"))
+        .find(|(h, _)| h.contains("機密値"))
         .expect("秘密の節がある");
-    assert!(head.contains("書き出しは止まります"), "{head}");
+    assert!(head.contains("書き出せなくなります"), "{head}");
     assert!(!lines.is_empty(), "どのプロパティかを出していない");
 }
 
@@ -548,7 +548,7 @@ fn the_summary_says_what_was_added_and_what_was_already_there() {
     let sections = summarize(&second.build, &second.import, second.merge.as_ref());
     let heads: Vec<&str> = sections.iter().map(|(h, _)| h.as_str()).collect();
     assert!(
-        heads.iter().any(|h| h.starts_with("正本へ足した 1件")),
+        heads.iter().any(|h| h.starts_with("設計図へ足した 1件")),
         "{heads:?}"
     );
     // 見出しは互いに違う（egui の ID 衝突を防ぐ条件）

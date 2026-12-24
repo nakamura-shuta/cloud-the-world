@@ -238,12 +238,9 @@ pub fn prepare(input: &DeployInput) -> Result<Prepared, DeployError> {
             // サンドボックスの既定ネットワークを書き換えず、並べて別の VPC も足さない
             t if t.starts_with("AWS::EC2::") => work.refuse(
                 Some(id),
-                format!("ネットワーク（{t}）を持つ盤面は、初回のデプロイ用書き出しでは補いません"),
+                format!("ネットワーク（{t}）を持つ盤面は補完できません"),
             ),
-            t => work.refuse(
-                Some(id),
-                format!("{t} は初回のデプロイ用書き出しの対象外です（ALB・EC2・RDS だけ）"),
-            ),
+            t => work.refuse(Some(id), format!("{t} は補完できません")),
         }
     }
 
@@ -422,7 +419,7 @@ impl Work<'_> {
             self.refuse(
                 Some(id),
                 format!(
-                    "{prop} が未設定で、盤面の型は「想定の型」から来ています（想定の値はデプロイしません。{prop} を明示してください）"
+                    "{prop} が未設定で、盤面のタイプは「予測に使うタイプ」の指定から来ています（予測用の値は書き出しません。「プロパティ」で {prop} を書いてください）"
                 ),
             );
             return;

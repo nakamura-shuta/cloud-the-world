@@ -49,9 +49,9 @@ fn security_model_ui(
             // 「門」という言葉は残す——盤面の赤いバー（`rendering::buildings::gate_visual`）や
             // 警報の「門が閉じています」（`play::simulation::alarm`）とつながる
             ui.label(if gate_open {
-                "門: 開いている（通信を受け付ける）"
+                "門（ゲーム内の通信許可）: 開いている"
             } else {
-                "門: 閉じている（通信を受け付けない）"
+                "門（ゲーム内の通信許可）: 閉じている"
             });
             // 押すと何が起きるかを状態で字を変えて書く（「開け閉め」では押した先が分からない）
             let action = if gate_open {
@@ -62,28 +62,28 @@ fn security_model_ui(
             if editable && ui.button(action).clicked() {
                 *toggled = true;
             }
+            // 取り込んだ Security Group を変えたと思わせない（上に名前が並ぶ）
+            ui.weak("門の開閉は予測にだけ反映します。Security Group の設定は変わりません");
         }
         inspector::SecurityModel::PublicAccessBlock => {
             // 4値が正本で、これは導出（docs/18 §5.1）。直接トグルさせると、書き出しが元の4値と食い違う
             let state = inspector::public_access(bucket);
-            match state {
-                inspector::PublicAccess::FullyBlocked => {
-                    ui.label("外への公開: なし");
-                }
-                inspector::PublicAccess::Open => {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(230, 180, 90),
-                        "public access: OPEN（4値のどれかがfalse）",
-                    );
-                }
-                inspector::PublicAccess::Unknown => {
-                    ui.weak("外への公開: 未設定");
-                }
+            let says = match state {
+                inspector::PublicAccess::AllOn => "4項目すべて有効",
+                inspector::PublicAccess::SomeOff => "一部または全部が無効",
+                inspector::PublicAccess::NotSet => "設定なし",
+                inspector::PublicAccess::Incomplete => "書いていない項目があります",
+                inspector::PublicAccess::Expression => "式のため判定できません",
+            };
+            let line = format!("公開ブロック設定: {says}");
+            if state == inspector::PublicAccess::SomeOff {
+                ui.colored_label(egui::Color32::from_rgb(230, 180, 90), line);
+            } else {
+                ui.label(line);
             }
-            ui.weak(
-                "S3の公開制御は PublicAccessBlockConfiguration の4値から決まります。\n\
-                     直接の開閉はできません（IaC DETAILS で4値を触ります）",
-            );
+            // バケットポリシーやアカウント側の設定も関わるので、ここから「公開されている」とは言わない
+            ui.weak("この設計図だけでは、外部からアクセスできるかは判定できません");
+            ui.weak("「プロパティ」で「パブリックアクセスの遮断」を確認してください");
         }
     };
 }

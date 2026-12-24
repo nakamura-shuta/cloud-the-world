@@ -84,10 +84,10 @@ pub fn ui(
             });
             ui.separator();
 
-            ui.label("音");
+            ui.label("音量（現在は保存のみ）");
             ui.add(egui::Slider::new(&mut settings.bgm_volume, 0.0..=1.0).text("BGM"));
             ui.add(egui::Slider::new(&mut settings.se_volume, 0.0..=1.0).text("SE"));
-            ui.weak("（音は後で入れます——値は残します）");
+            ui.weak("音はまだ鳴りません。値だけを残します");
             ui.separator();
 
             ui.label("画面");
@@ -95,16 +95,15 @@ pub fn ui(
             ui.separator();
 
             ui.label("ゲーム");
-            ui.checkbox(&mut settings.fast_by_default, "はじめから速く走らせる");
-            ui.weak("（走っている間は TAB で速さを切り替えます）");
+            ui.checkbox(&mut settings.fast_by_default, "実行開始時から早送り");
+            ui.weak("実行中は TAB で速さを切り替えられます");
             ui.separator();
 
-            ui.label("言語");
+            ui.label("表示言語（英語表示は準備中）");
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut settings.language, Language::Japanese, "日本語");
                 ui.selectable_value(&mut settings.language, Language::English, "English");
             });
-            ui.weak("（後のために置いてあります——画面の字はまだ訳していません）");
         }
     });
     // 閉じるボタンでのみ閉じる——背景クリックで閉じると、スライダー操作の

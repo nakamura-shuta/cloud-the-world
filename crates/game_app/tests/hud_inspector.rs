@@ -100,6 +100,38 @@ fn open_properties(hud: &mut Hud) {
 // `the_network_and_security_sections_stay_separate` の置き換え）
 // =============================================================================
 
+/// 予測用の指定が設計図を変えないこと（選ぶ前に読める所へ出す）
+const ONLY_FORECAST: &str = "ここで変わるのはゲーム内の予測だけです。書き出す設計図は変わりません";
+/// 指定を外すと建物が盤面から降りること
+const WILL_LEAVE: &str = "この指定を外すと、建物は盤面から消えます（設計図には残ります）";
+/// 予測に使うタイプを人が指定していないとき
+const AUTO: &str = "予測に使うタイプ: t3.micro（設計図から自動設定）";
+
+/// 設計図のタイプと予測に使うタイプを並べる（2026-12-24 UI チェック 05）——片方だけだと、
+/// ここで選んだ性能がそのまま書き出されると読める
+#[test]
+fn the_type_for_the_forecast_stands_beside_the_type_in_the_design() {
+    let mut hud = imported();
+    select(&mut hud, "Lone1");
+    hud.toggle_exact("予測に使うタイプ");
+    must_be_in_right(&hud, "設計図のタイプ: t3.micro");
+    must_be_in_right(&hud, AUTO);
+    let note = must_be_in_right(&hud, ONLY_FORECAST).rect;
+    let choice = must_be_in_right(&hud, "m5.large").rect;
+    assert!(note.max.y <= choice.min.y, "断りが選択肢より後ろに在る");
+
+    hud.click_exact("m5.large");
+    must_be_in_right(&hud, "設計図のタイプ: t3.micro");
+    must_be_in_right(&hud, "予測に使うタイプ: m5.large（ここで指定）");
+    assert!(
+        hud.find(WILL_LEAVE).is_none(),
+        "消えない建物に、消えると言っている"
+    );
+
+    hud.click_exact("設計図の値を使う");
+    must_be_in_right(&hud, AUTO);
+}
+
 /// 書き出されない SIMULATION の節と、書き出される Properties の節は別の節（docs/25）。
 ///
 /// 同じ段に並び、片方を畳んでも他方の中身は出ず、互いの中身を持たない
@@ -108,7 +140,7 @@ fn the_simulation_sections_stand_beside_the_properties() {
     let mut hud = imported();
     select(&mut hud, "Lone1");
     let properties = properties_heading(&hud);
-    for head in ["想定の型", "想定の入口"] {
+    for head in ["予測に使うタイプ", "想定の入口"] {
         let sim = must_be_in_right(&hud, head);
         assert!(
             (sim.rect.min.x - properties.rect.min.x).abs() < 1.0,
@@ -116,9 +148,9 @@ fn the_simulation_sections_stand_beside_the_properties() {
         );
     }
 
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     assert!(
-        in_right(&hud, "想定の型: t3.micro").is_some(),
+        in_right(&hud, "設計図のタイプ: t3.micro").is_some(),
         "Properties を畳んだままでは SIMULATION の中身が出ない: {:?}",
         right_texts(&hud)
     );
@@ -127,18 +159,42 @@ fn the_simulation_sections_stand_beside_the_properties() {
         "SIMULATION の節が Properties の中身を描いている"
     );
 
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     open_properties(&mut hud);
     assert!(
         in_right(&hud, "AWS::EC2::Instance").is_some(),
         "Properties を開いても中身が出ない"
     );
-    for sim_line in ["想定の型: t3.micro", "導出（正本から）"] {
+    for sim_line in ["設計図のタイプ: t3.micro", AUTO] {
         assert!(
             in_right(&hud, sim_line).is_none(),
             "Properties の節が SIMULATION の中身（{sim_line}）を描いている"
         );
     }
+}
+
+/// 概算の料金の説明は、その場で読める言葉で言う（遊ぶ人が開けないファイルを案内しない）
+#[test]
+fn an_estimated_price_is_explained_without_pointing_at_a_file() {
+    let mut hud = imported();
+    select(&mut hud, "Alb1");
+    // 「料金」の字は上部バーの文にもあるので、インスペクタの見出しを押す
+    let head = must_be_in_right(&hud, "料金").rect;
+    hud.click_at(egui::pos2(head.min.x - 7.0, head.center().y));
+    let row = right(&hud)
+        .into_iter()
+        .find(|d| d.text.starts_with('$') && d.text.ends_with(" ~"))
+        .unwrap_or_else(|| panic!("前提: 概算の行がある: {:?}", right_texts(&hud)));
+    hud.hover_at(row.rect.center());
+    let texts = hud.texts();
+    assert!(
+        texts.iter().any(|t| t.contains("概算の料金")),
+        "概算だと説明していない: {texts:?}"
+    );
+    assert!(
+        !texts.iter().any(|t| t.contains(".md")),
+        "遊ぶ人が開けないファイルを案内している: {texts:?}"
+    );
 }
 
 /// NETWORK は VPC のネットワーク部品だけ、SECURITY はその建物が参照する SG だけ。
@@ -151,7 +207,7 @@ fn the_network_and_the_security_sections_show_their_own_parts() {
     hud.toggle("ネットワーク");
     hud.toggle("セキュリティ");
     let y = |label: &str| must_be_in_right(&hud, label).rect.min.y;
-    let (network, security, sim) = (y("ネットワーク"), y("セキュリティ"), y("想定の型"));
+    let (network, security, sim) = (y("ネットワーク"), y("セキュリティ"), y("予測に使うタイプ"));
     let route = y("RouteTable: Rt1");
     let group = y("SecurityGroup: Sg1");
     assert!(y("属する VPC: Vpc1") > network, "属する VPC が出ていない");
@@ -290,7 +346,7 @@ fn the_properties_are_narrowed_and_can_show_every_definition() {
     assert!(
         right_texts(&hud)
             .iter()
-            .any(|t| t.starts_with("この型のリソースはこのノードにありません")),
+            .any(|t| t.starts_with("この型のリソースはこの建物にありません")),
         "建物に無い型の定義を、断らずに並べている"
     );
 
@@ -350,18 +406,22 @@ fn a_single_resource_is_flattened_and_named_in_the_heading() {
 
 /// 建物の無いリソースにも、診断の行から SIMULATION の上書きで手が届く（docs/25 §3）。
 ///
-/// 窓の中身はインスペクタの「想定の型」と同じ器で描く
+/// 窓の中身はインスペクタの「予測に使うタイプ」と同じ器で描く
 #[test]
 fn the_diagnostic_row_opens_the_override_for_a_resource_without_a_building() {
     let mut hud = imported();
-    hud.click("Batch1 の SIMULATION 上書き…");
-    hud.must_show("SIMULATION 上書き");
+    hud.click("Batch1 の予測に使うタイプを選ぶ…");
+    // 診断の行の釦にも同じ字が入るので、窓の題は丸ごと一致で見る
+    assert!(
+        hud.texts().iter().any(|t| t == "予測に使うタイプを選ぶ"),
+        "窓が開かない: {:?}",
+        hud.texts()
+    );
     hud.must_show("リソース: Batch1");
-    let shared = [
-        "導出（正本から）",
-        "導出に戻す",
-        "※ 想定のみ（CFn には出ません）",
-    ];
+    // 設計図のタイプがそのままでは使えないことと、その理由
+    hud.must_show("設計図のタイプ: InstanceType の p4d.24xlarge は未対応です");
+    hud.must_show("予測に使うタイプ: なし（建物は出ていません）");
+    let shared = [ONLY_FORECAST, "設計図の値を使う"];
     for line in shared {
         hud.must_show(line);
     }
@@ -374,14 +434,16 @@ fn the_diagnostic_row_opens_the_override_for_a_resource_without_a_building() {
         Some("m5.large"),
         "窓で選んだ型が上書きに入っていない"
     );
+    // 外すと建物が消える指定では、押す前にそう言う（設計図のタイプだけでは建物が出ない）
+    hud.must_show(WILL_LEAVE);
     hud.click_exact("閉じる");
 
     select(&mut hud, "Lone1");
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     for line in shared {
         assert!(
             in_right(&hud, line).is_some(),
-            "インスペクタの「想定の型」と窓で器が違う（{line} が無い）: {:?}",
+            "インスペクタの「予測に使うタイプ」と窓で器が違う（{line} が無い）: {:?}",
             right_texts(&hud)
         );
     }
@@ -442,7 +504,7 @@ fn the_tightest_axis_is_shown_as_an_estimate_before_running() {
         );
     hud.select(Some(lone));
     must_be_in_right(&hud, "負荷: -（走らせていません）");
-    must_be_in_right(&hud, "詰まる軸: CPU（見込み）");
+    must_be_in_right(&hud, "処理能力を制限している要因: CPU（見込み）");
     let loads: Vec<String> = right_texts(&hud)
         .into_iter()
         .filter(|t| t.starts_with("負荷:") || t.contains('%'))
@@ -452,4 +514,76 @@ fn the_tightest_axis_is_shown_as_an_estimate_before_running() {
         vec!["負荷: -（走らせていません）".to_string()],
         "走らせる前に利用率を出している"
     );
+}
+
+/// 線の無い建物を「動かない」と決めつけない——S3 や SQS は、入口を直に置けば線が無くても
+/// 処理する（2026-12-24 UI チェック 26）
+#[test]
+fn a_building_without_lines_is_not_called_idle() {
+    let mut hud = Hud::sandbox_sized(1600.0, 2400.0);
+    hud.import(
+        "two",
+        r#"{"Resources":{"Assets":{"Type":"AWS::S3::Bucket"},"Logs":{"Type":"AWS::S3::Bucket"}}}"#,
+    );
+    hud.must_show("線につながっていない建物が2件あります");
+    let logs = hud.node_of("Logs");
+    hud.select(Some(logs));
+    hud.settle();
+    hud.must_show("線につながっていません");
+    for wrong in ["動きません", "課金のみ"] {
+        assert!(hud.find(wrong).is_none(), "{wrong}: {:?}", hud.texts());
+    }
+}
+
+/// S3 の公開ブロック設定は、設計図に書いてあることだけを言う。一部が無効でも「公開されている」
+/// とは言わず、ここでは判定できないことと、どこで確かめるかを添える（2026-12-24 UI チェック 04）
+#[test]
+fn a_bucket_tells_its_block_settings_and_not_whether_it_is_public() {
+    let conf = |first: &str| {
+        format!(
+            r#"{{"BlockPublicAcls":{first},"BlockPublicPolicy":true,"IgnorePublicAcls":true,"RestrictPublicBuckets":true}}"#
+        )
+    };
+    let bucket = |name: &str, conf: &str| {
+        format!(
+            r#""{name}":{{"Type":"AWS::S3::Bucket","Properties":{{"PublicAccessBlockConfiguration":{conf}}}}}"#
+        )
+    };
+    let mut hud = Hud::sandbox_sized(1600.0, 2400.0);
+    hud.import(
+        "buckets",
+        &format!(
+            r#"{{"Parameters":{{"Block":{{"Type":"String"}}}},"Resources":{{{},{},{},"Plain":{{"Type":"AWS::S3::Bucket"}}}}}}"#,
+            bucket("Closed", &conf("true")),
+            bucket("Partly", &conf("false")),
+            bucket("Later", &conf(r#"{"Ref":"Block"}"#)),
+        ),
+    );
+    for (i, (name, says)) in [
+        ("Closed", "公開ブロック設定: 4項目すべて有効"),
+        ("Partly", "公開ブロック設定: 一部または全部が無効"),
+        ("Later", "公開ブロック設定: 式のため判定できません"),
+        ("Plain", "公開ブロック設定: 設定なし"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let node = hud.node_of(name);
+        hud.select(Some(node));
+        hud.settle();
+        if i == 0 {
+            hud.click_exact("セキュリティ");
+            hud.settle();
+        }
+        hud.must_show(says);
+        hud.must_show("この設計図だけでは、外部からアクセスできるかは判定できません");
+        hud.must_show("「プロパティ」で「パブリックアクセスの遮断」を確認してください");
+        for wrong in ["OPEN", "IaC DETAILS", "外から見えうる"] {
+            assert!(
+                hud.find(wrong).is_none(),
+                "{name}: {wrong} {:?}",
+                hud.texts()
+            );
+        }
+    }
 }

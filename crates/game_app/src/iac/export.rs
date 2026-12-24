@@ -87,7 +87,7 @@ impl std::fmt::Display for ExportError {
         match self {
             ExportError::BlockedBySecretLoss { losses } => write!(
                 f,
-                "秘密の本文を{}件落としているので書き出せません（欠けたテンプレートになります）",
+                "取り込み時に除外した機密値が{}件あるので書き出せません（欠けたテンプレートになります）",
                 losses.len()
             ),
             ExportError::BlockedByDanglingBinding { problems } => write!(
@@ -96,10 +96,10 @@ impl std::fmt::Display for ExportError {
                 problems.len()
             ),
             ExportError::ReservedSection { key } => {
-                write!(f, "{key} はリソースの正本と二重になります")
+                write!(f, "{key} は設計図のリソースと二重になります")
             }
             ExportError::ReservedAttribute { logical_id, key } => {
-                write!(f, "{logical_id} の {key} が正本と二重になります")
+                write!(f, "{logical_id} の {key} が設計図と二重になります")
             }
             ExportError::BadNumber { at, raw } => {
                 write!(f, "{at} の数値を書き出せません: {raw}")
@@ -202,7 +202,7 @@ impl ExportReport {
         );
         out.extend(self.dangling_references.iter().map(|d| {
             format!(
-                "{}.{} が、正本に無い {} を指しています",
+                "{}.{} が、設計図に無い {} を指しています",
                 d.from, d.property_path, d.target
             )
         }));

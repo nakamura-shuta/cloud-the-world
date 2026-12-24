@@ -69,16 +69,16 @@ pub(crate) fn edge_inspector(
             // 「走っていない」と「流れていない」を分ける（docs/50 §4.1 B-5）
             let flow = crate::play::ui::inspector::edge_flow(last, from, to);
             match flow.flowing {
-                Some(rps) => ui.label(format!("流量: {rps:.0} rps")),
+                Some(rps) => ui.label(format!("流量: {rps:.0}件/秒")),
                 // 走らせていないときだけ `-`。走っているなら 0 と言い切る
-                None if flow.ran => ui.label("流量: 0 rps"),
+                None if flow.ran => ui.label("流量: 0件/秒"),
                 None => ui.label("流量: -（走らせていません）"),
             };
-            // 門で止められた量は流量に出ないが可用性には効く——「0 rps」だけだと止められたことが消える
+            // 門で止められた量は流量に出ないが可用性には効く——「0件/秒」だけだと止められたことが消える
             if let Some(rps) = flow.blocked {
                 ui.colored_label(
                     egui::Color32::from_rgb(255, 160, 60),
-                    format!("門で停止 {rps:.0} rps"),
+                    format!("門で停止 {rps:.0}件/秒"),
                 );
             }
             // 権限までは見ていないことを言う（docs/57 §4.6）——線は設定上の意図であって
@@ -105,7 +105,7 @@ pub(crate) fn edge_inspector(
                     out.cut = true;
                 }
             } else {
-                ui.weak("実行中は切断不可（SPACE で一時停止）");
+                ui.weak("実行中は線を切れません。切るときは一時停止してください（SPACE）");
             }
             if ui.button("閉じる").clicked() {
                 out.deselect = true;

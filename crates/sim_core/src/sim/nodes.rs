@@ -173,6 +173,27 @@ pub fn injected_traffic(graph: &Graph, catalog: &Catalog) -> Vec<(NodeId, f64)> 
         .collect()
 }
 
+/// シナリオの需要が入る建物（盤面の順・docs/61 §3.4）。等分で入る。
+///
+/// エッジのキャッシュが在ればそれだけ、無ければ全部の LB。どちらも無ければ、需要は行き先が無く落ちる。
+/// 実際に配るのは `serve_caches` と `collect_arrivals` で、同じ答えになることは `tests/traffic.rs` が見る。
+///
+/// 手で置いた入口（[`injected_traffic`]）は入らない——そちらは需要に足される別の量。
+pub fn demand_entrances(graph: &Graph, catalog: &Catalog) -> Vec<NodeId> {
+    let of = |is: fn(&ServiceDef) -> bool| -> Vec<NodeId> {
+        let here = graph.nodes().iter();
+        here.filter(|n| catalog.resolve(&n.service).is_some_and(|(def, _)| is(def)))
+            .map(|n| n.id)
+            .collect()
+    };
+    let edges = of(|def| def.edge_cache);
+    if edges.is_empty() {
+        of(|def| def.role == Role::LoadBalancer)
+    } else {
+        edges
+    }
+}
+
 /// 配るものへ外から届く出来事の量（rps・docs/56 §5.1）。
 ///
 /// [`injected_traffic`] と混ぜない——あちらは要求で、こちらは出来事

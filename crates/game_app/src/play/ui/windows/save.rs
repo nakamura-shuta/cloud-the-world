@@ -22,6 +22,7 @@ use crate::persistence::sandbox::{
 };
 use crate::play::design::city::CityGraph;
 use crate::play::design::document::IaCState;
+use crate::play::ui::windows::confirm::{ReplaceBoard, ReplaceGuard};
 use crate::play::{BoardReplaced, Phase};
 use crate::sim_overrides::SimOverrides;
 
@@ -207,7 +208,8 @@ pub fn panel(ui: &mut egui::Ui, save: &mut SaveUi, in_design: bool) {
         if ui.button("盤面を保存").clicked() {
             input.save_requested = true;
         }
-        ui.weak("いまの盤面をそのまま残します");
+        // 保存先が1つであることを言う——言わないと、前の盤面も残ると読める
+        ui.weak("保存先は1つです（前に保存した盤面は上書きされます）");
         // 未保存だけを強調する
         if state.unsaved {
             ui.strong("未保存");
@@ -218,14 +220,14 @@ pub fn panel(ui: &mut egui::Ui, save: &mut SaveUi, in_design: bool) {
     ui.horizontal(|ui| {
         // 押せない理由は同じ行に出す
         if ui
-            .add_enabled(in_design, egui::Button::new("盤面を戻す"))
+            .add_enabled(in_design, egui::Button::new("保存した盤面を読み込む"))
             .clicked()
         {
             input.load_requested = true;
         }
         // 押す前に言う——押してから盤面が消えるのが一番悪い
         ui.weak(if in_design {
-            "保存した盤面に置き換えます"
+            "いまの盤面と置き換えます"
         } else {
             "設計中だけ（盤面を置き換えるため）"
         });
@@ -302,8 +304,12 @@ pub fn run_load(
     mut replaced: BoardReplaced,
     mut edit_target: ResMut<crate::play::project::edit::EditTarget>,
     file: Res<crate::persistence::sandbox::SandboxSaveFile>,
+    mut guard: ReplaceGuard,
 ) {
-    if !std::mem::take(&mut input.load_requested) {
+    let confirmed = guard
+        .take_confirmed(|what| matches!(what, ReplaceBoard::Load))
+        .is_some();
+    if !std::mem::take(&mut input.load_requested) && !confirmed {
         return;
     }
     if !source.is_sandbox() || *phase.get() != Phase::Design {
@@ -316,6 +322,9 @@ pub fn run_load(
             return;
         }
     };
+    if !confirmed && guard.asks(state.unsaved, ReplaceBoard::Load) {
+        return;
+    }
     // 設計の確定は Command が持つ（docs/59 §18.4）。正本から盤面への射影もその中（取り込み・編集と同じ関数）
     let migrated = restored.allocator_migrated;
     crate::play::project::apply(

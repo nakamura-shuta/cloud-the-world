@@ -183,24 +183,24 @@ impl std::fmt::Display for ConcurrencyError {
         match self {
             ConcurrencyError::ReservedExceedsAccount { reserved, account } => write!(
                 f,
-                "予約した並行実行の合計（{reserved}）がアカウント枠（{account}）を超えています"
+                "予約した同時実行数の合計（{reserved}）が、この地域の同時実行数の上限（{account}）を超えています"
             ),
             ConcurrencyError::InvalidDuration { id, value } => write!(
                 f,
-                "ノード{}の処理時間が正の有限値でありません: {value}",
+                "建物{}番の処理時間が正の有限値でありません: {value}",
                 id.0
             ),
             ConcurrencyError::InvalidArrival { id, value } => write!(
                 f,
-                "ノード{}の到着が有限かつ0以上でありません: {value}",
+                "建物{}番の到着が有限かつ0以上でありません: {value}",
                 id.0
             ),
             ConcurrencyError::DuplicateNode { id } => {
-                write!(f, "ノード{}が2つあります", id.0)
+                write!(f, "建物{}番が2つあります", id.0)
             }
             ConcurrencyError::ProvisionedMustBePositive { id } => write!(
                 f,
-                "ノード{}のプロビジョニング済み同時実行数が0です（実物の最小は1。設定を消すか1以上にしてください）",
+                "建物{}番のプロビジョニング済み同時実行数が0です（実物の最小は1。設定を消すか1以上にしてください）",
                 id.0
             ),
             ConcurrencyError::ProvisionedExceedsReserved {
@@ -209,7 +209,7 @@ impl std::fmt::Display for ConcurrencyError {
                 reserved,
             } => write!(
                 f,
-                "ノード{}のプロビジョニング済み同時実行数（{provisioned}）が予約（{reserved}）を超えています",
+                "建物{}番のプロビジョニング済み同時実行数（{provisioned}）が予約（{reserved}）を超えています",
                 id.0
             ),
             ConcurrencyError::ProvisionedExceedsUnreserved {
@@ -218,8 +218,8 @@ impl std::fmt::Display for ConcurrencyError {
                 account,
             } => write!(
                 f,
-                "プロビジョニング済み同時実行数の合計（{provisioned}）が、\
-                 未予約の関数に残す{PROVISIONED_HEADROOM}を除いた上限（{allowed}／アカウント枠{account}）を超えています"
+                "プロビジョニング済み同時実行数の合計（{provisioned}）が上限（{allowed}）を超えています\
+                 （この地域の上限 {account} のうち、予約の無い関数のために {PROVISIONED_HEADROOM} を残します）"
             ),
         }
     }

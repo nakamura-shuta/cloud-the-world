@@ -9,7 +9,7 @@ use super::helpers::{code_only, crate_src, function_body, visit_rs};
 
 /// ミッションへの入口は1箇所（docs/14）。
 ///
-/// 入口はタイトルの `MISSIONS` とプレイ中の `< MISSIONS` の2つあり、片方だけ塞ぐともう片方から
+/// 入口はタイトルの「ミッションに挑戦」とプレイ中の `< MISSIONS` の2つあり、片方だけ塞ぐともう片方から
 /// 素通りできる。可否の判定は `content::enter_missions` に寄せてある。
 /// 「呼び出し元が直に `set(MissionSelect)` へ戻る」は、実行時の試験では経路を全部踏まないと捕まらない。
 #[test]

@@ -258,7 +258,7 @@ fn there_is_no_clock_before_the_first_tick() {
 fn the_hint_says_when_an_edit_takes_effect() {
     // 「変えたのに数字が動かない」を防ぐ（2026-08-02 利用者指定）
     assert!(
-        Hint::Running.text().contains("次のtick"),
+        Hint::Running.text().contains("次の計算"),
         "{}",
         Hint::Running.text()
     );
@@ -367,7 +367,7 @@ use bevy_egui::egui;
 fn an_empty_section_still_takes_its_fixed_width() {
     let ctx = egui::Context::default();
     let mut measured = (0.0, 0.0);
-    let _ = ctx.run_ui(Default::default(), |ctx| {
+    let mut out = ctx.run_ui(Default::default(), |ctx| {
         egui::Area::new("probe".into()).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 let left = ui.label("L").rect;
@@ -385,6 +385,7 @@ fn an_empty_section_still_takes_its_fixed_width() {
             });
         });
     });
+    out.textures_delta.clear();
     let (empty, full) = measured;
     assert!(
         empty >= 88.0,

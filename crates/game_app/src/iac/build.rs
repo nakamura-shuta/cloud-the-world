@@ -205,7 +205,7 @@ impl std::fmt::Display for BuildError {
                 duplicated,
             } => write!(
                 f,
-                "計画と正本が一致しません（計画のみ{}件 / 正本のみ{}件 / 重複{}件）",
+                "計画と設計図が一致しません（計画のみ{}件 / 設計図のみ{}件 / 重複{}件）",
                 only_in_plan.len(),
                 only_in_document.len(),
                 duplicated.len()
@@ -215,20 +215,20 @@ impl std::fmt::Display for BuildError {
             }
             BuildError::BoardDoesNotMatchDocument { problems } => write!(
                 f,
-                "取り込み先の盤面が指しているリソースが正本にありません（{}件）",
+                "取り込み先の盤面が指しているリソースが設計図にありません（{}件）",
                 problems.len()
             ),
             BuildError::BindingWithoutNode { id, node } => {
-                write!(f, "{id} が指すノード {} が盤面にありません", node.0)
+                write!(f, "{id} が指す建物 {}番 が盤面にありません", node.0)
             }
             BuildError::BindingToUnplaceableResource { id, node, reason } => write!(
                 f,
-                "ノード {} に主リソースでない {id} が結ばれています（{reason}）",
+                "建物 {}番 に主リソースでない {id} が結ばれています（{reason}）",
                 node.0
             ),
             BuildError::NodeOwnsMultiplePrimaryResources { node, ids } => write!(
                 f,
-                "ノード {} に主リソースが{}つ結ばれています（{}）。1ノードに1つです",
+                "建物 {}番 に主リソースが{}つ結ばれています（{}）。1つの建物に1つです",
                 node.0,
                 ids.len(),
                 ids.iter()
@@ -243,13 +243,13 @@ impl std::fmt::Display for BuildError {
                 expected,
             } => write!(
                 f,
-                "{id} は盤面（ノード {}）で {} ですが、取り込み元は {expected} です",
+                "{id} は盤面（建物 {}番）で {} ですが、取り込み元は {expected} です",
                 node.0,
                 on_board.as_deref().unwrap_or("リージョン未指定")
             ),
             BuildError::ExistingBindingDiffersFromPlan(m) => write!(
                 f,
-                "{} は盤面（ノード {}）に {} として在りますが、計画は {} です",
+                "{} は盤面（建物 {}番）に {} として在りますが、計画は {} です",
                 m.id, m.node.0, m.on_board, m.in_plan
             ),
             BuildError::BoardTooSmall {

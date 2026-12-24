@@ -11,10 +11,11 @@
 
 use bevy::prelude::*;
 
-use crate::play::design::city::{GRID_H, GRID_W, TILE_H, TILE_W, cell_to_world};
+use crate::play::design::city::{CityGraph, GRID_H, GRID_W, TILE_H, TILE_W, cell_to_world};
 use crate::play::input::frame_grip::{FrameGrip, FrameLabels};
 use crate::play::input::gesture::{Margins, UiPanels, clamp_center, pointer_is_over_ui};
-use crate::play::rendering::board_view::GLOBAL_ROW;
+use crate::play::rendering::board_view::{BoardProjection, GLOBAL_ROW};
+use sim_core::NodeId;
 
 /// 盤面の外側にどれだけ動かせるか（ワールド単位）。
 ///
@@ -252,21 +253,30 @@ pub fn recenter_on_enter(mut camera: Query<&mut Transform, With<Camera2d>>) {
     }
 }
 
-/// 「ここを見せてほしい」という要求（ワールド座標）。警報の行などを押したときに使う
-/// （`play::simulation::alarm`）。egui のパスでは要求を置くだけにする。
+/// 「この建物を見せてほしい」という要求。検索や警報の行などを押したときに使う。
+///
+/// 座標では持たない——絵の位置は、見る地域を切り替えた次の `project` で決まる
+/// （`GLOBAL` 帯の建物は設計の座標に描かれない）。
 #[derive(Resource, Default)]
-pub struct FocusRequest(pub Option<Vec2>);
+pub struct FocusRequest(pub Option<NodeId>);
 
 /// 要求があればそこへカメラを寄せる。
 ///
 /// 境界はパンと同じ（`clamp_center`）——盤面の外へ寄せると戻れなくなる。
 pub(crate) fn run_focus(
     mut request: ResMut<FocusRequest>,
+    city: Res<CityGraph>,
+    board: Res<BoardProjection>,
     mut camera: Query<(&mut Transform, &Projection), With<Camera2d>>,
 ) {
-    let Some(target) = request.0.take() else {
+    let Some(node) = request.0.take() else {
         return;
     };
+    // 押した後に撤去された
+    let Some(cell) = board.display_pos(&city, node) else {
+        return;
+    };
+    let target = cell_to_world(cell);
     if let Ok((mut transform, projection)) = camera.single_mut() {
         let clamped = clamp_center(
             target,

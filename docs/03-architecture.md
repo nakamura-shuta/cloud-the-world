@@ -23,7 +23,8 @@ game/  (cargo workspace / jj colocated repo)
 └─ assets/             … catalog.ron / missions/*.ron / sprites/ ★持ち越し
 ```
 
-- 依存はコミット済み Cargo.lock で固定（bevy 0.19.0 / bevy_egui 0.41.1 / rust-version 1.95。開発中は無断 update 禁止）
+- 依存はコミット済み Cargo.lock で固定（bevy 0.20.1 / bevy_egui 0.43.2 / rust-version 1.97.1。開発中は無断 update 禁止）
+  - 2026-12-24 に bevy 0.19.0 / bevy_egui 0.41.1 から上げた（利用者決定）。`bevy_egui` 経由の `ruzstd` 0.8.3 に脆弱性 RUSTSEC-2026-0344 があり、0.9 系は Bevy 0.20.1 からしか入らないため。固定の方針は変えない
 
 ## 3. sim_core（決定的シミュレーション）
 

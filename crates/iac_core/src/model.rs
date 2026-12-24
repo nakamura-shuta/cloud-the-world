@@ -255,13 +255,17 @@ impl std::fmt::Display for BindError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             BindError::NodeAlreadyBound { node } => {
-                write!(f, "ノード {} には既に対応表がある", node.0)
+                write!(
+                    f,
+                    "建物 {}番 には、対応するリソースがすでにあります",
+                    node.0
+                )
             }
             BindError::ResourceAlreadyBound { id, node } => {
-                write!(f, "{id} は既にノード {} に使われている", node.0)
+                write!(f, "{id} は、すでに建物 {}番 に使われています", node.0)
             }
             BindError::DuplicateInSameNode { id } => {
-                write!(f, "{id} が同じノードに2度出てきた")
+                write!(f, "{id} が、同じ建物に2度出てきました")
             }
         }
     }
@@ -343,7 +347,11 @@ impl std::fmt::Display for IntegrityProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             IntegrityProblem::DanglingBinding { node, id } => {
-                write!(f, "ノード {} が指している {id} が正本に無い", node.0)
+                write!(
+                    f,
+                    "建物 {}番 が指している {id} が、設計図にありません",
+                    node.0
+                )
             }
             IntegrityProblem::UnboundResource { id } => {
                 write!(f, "{id} は未配置（値は保持され、書き出しにも出ます）")

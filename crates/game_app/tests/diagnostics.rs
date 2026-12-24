@@ -313,7 +313,7 @@ fn the_node_frame_leaves_out_what_has_no_building() {
 }
 
 /// 見出しは件数を常に言う（docs/24 §6 規則2）——中身がスクロールしても何件在るかは残る。
-/// 0件の段は出さない（「止まる 0」を毎回出すと、本当に止まったときに埋もれる）。
+/// 0件の段は出さない（「実行できません 0件」を毎回出すと、本当に止まったときに埋もれる）。
 #[test]
 fn the_heading_always_says_how_many() {
     let mut items = vec![
@@ -325,12 +325,12 @@ fn the_heading_always_says_how_many() {
     diagnostics::sort(&mut items);
     assert_eq!(
         heading(&summary(&items)),
-        "止まる 1 ・ 予測と相違 2",
+        "書き出せません 1件 ・ 予測への影響 2件",
         "要約枠の見出しが件数を言っていない（Info を数えていないことも見る）"
     );
     assert_eq!(
         heading(&for_node(&items, NodeId(1))),
-        "予測と相違 1 ・ 知っておく 1",
+        "予測への影響 1件 ・ 参考 1件",
         "ノード枠の見出しが件数を言っていない"
     );
     assert_eq!(heading(&[]), "", "空なのに見出しが出ている");
@@ -1236,7 +1236,7 @@ fn a_dropped_secret_makes_the_export_line_say_no() {
     let clean = IaCState::default();
     assert_eq!(
         export_line(&diagnostics::collect(&clean, None)),
-        "書き出せます"
+        "ファイルに書き出せます"
     );
 
     let state = IaCState {
@@ -1261,7 +1261,8 @@ fn a_dropped_secret_makes_the_export_line_say_no() {
     );
     assert_eq!(mine[0].scope, Scope::Global, "⚠️ **盤面の1つの話ではない**");
     assert!(
-        mine[0].message.contains("秘密の本文を1件"),
+        mine[0].message.contains("取り込み時に除外した機密値が1件")
+            && mine[0].message.contains("復元できません"),
         "⚠️ **窓と同じ見出しになっていない**: {}",
         mine[0].message
     );
@@ -1299,7 +1300,9 @@ fn a_value_left_out_of_the_save_makes_the_export_line_say_no() {
         "⚠️ **省いた値が在るのに診断が出ていない**: {all:?}"
     );
     assert!(
-        mine[0].message.contains("取り込み直すと戻ります"),
+        mine[0]
+            .message
+            .contains("「元テンプレートを読み直す」で復元"),
         "⚠️ **直す道を言っていない**: {}",
         mine[0].message
     );

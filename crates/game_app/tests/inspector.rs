@@ -743,50 +743,47 @@ fn s3_public_access_is_not_a_gate() {
     }
 }
 
+/// 4値から言えることだけを言う——言い切れないときは、なぜ言えないのかを分ける
+/// （2026-12-24 UI チェック 04）
 #[test]
-fn the_public_access_state_needs_all_four_values() {
-    // 一部だけで判断しない——設定していない項目を「ブロックしている」と誤表示する
-    let all = |v: bool| {
-        let mut conf = std::collections::BTreeMap::new();
-        for k in inspector::PUBLIC_ACCESS_KEYS {
-            conf.insert(k.to_string(), CfnValue::Bool(v));
-        }
-        bag(&[("PublicAccessBlockConfiguration", CfnValue::Map(conf))])
+fn the_public_access_block_is_told_from_its_four_values() {
+    // 値を4つ並べる。`None` は書いていない項目
+    let read = |values: [Option<CfnValue>; 4]| {
+        let conf = inspector::PUBLIC_ACCESS_KEYS
+            .iter()
+            .zip(values)
+            .filter_map(|(k, v)| Some((k.to_string(), v?)))
+            .collect();
+        public_access(Some(&bag(&[(
+            "PublicAccessBlockConfiguration",
+            CfnValue::Map(conf),
+        )])))
     };
-    assert_eq!(public_access(Some(&all(true))), PublicAccess::FullyBlocked);
-    assert_eq!(public_access(Some(&all(false))), PublicAccess::Open);
-
-    let mut mixed = std::collections::BTreeMap::new();
-    for k in inspector::PUBLIC_ACCESS_KEYS {
-        mixed.insert(k.to_string(), CfnValue::Bool(true));
-    }
-    mixed.insert("BlockPublicAcls".to_string(), CfnValue::Bool(false));
-    let partial_open = bag(&[("PublicAccessBlockConfiguration", CfnValue::Map(mixed))]);
-    assert_eq!(public_access(Some(&partial_open)), PublicAccess::Open);
-
-    let mut three = std::collections::BTreeMap::new();
-    for k in &inspector::PUBLIC_ACCESS_KEYS[..3] {
-        three.insert(k.to_string(), CfnValue::Bool(true));
-    }
-    let short = bag(&[("PublicAccessBlockConfiguration", CfnValue::Map(three))]);
-    assert_eq!(public_access(Some(&short)), PublicAccess::Unknown);
-
+    let on = || Some(CfnValue::Bool(true));
+    let off = || Some(CfnValue::Bool(false));
     // 参照式は決められない（`iac_core` の deps.rs と同じ規律）
-    let mut by_ref = std::collections::BTreeMap::new();
-    for k in inspector::PUBLIC_ACCESS_KEYS {
-        by_ref.insert(k.to_string(), CfnValue::Bool(true));
-    }
-    by_ref.insert(
-        "BlockPublicAcls".to_string(),
-        CfnValue::reference("BlockAcls").unwrap(),
-    );
-    let expr = bag(&[("PublicAccessBlockConfiguration", CfnValue::Map(by_ref))]);
-    assert_eq!(public_access(Some(&expr)), PublicAccess::Unknown);
+    let expr = || Some(CfnValue::reference("BlockAcls").unwrap());
 
-    assert_eq!(public_access(None), PublicAccess::Unknown);
+    assert_eq!(read([on(), on(), on(), on()]), PublicAccess::AllOn);
+    assert_eq!(read([off(), off(), off(), off()]), PublicAccess::SomeOff);
+    assert_eq!(read([off(), on(), on(), on()]), PublicAccess::SomeOff);
+    // 設定していない項目を「有効」と言わない
+    assert_eq!(read([on(), on(), on(), None]), PublicAccess::Incomplete);
+    assert_eq!(read([expr(), on(), on(), on()]), PublicAccess::Expression);
+    assert_eq!(read([expr(), on(), on(), None]), PublicAccess::Expression);
+    // 1つ無効だと分かっていれば、ほかが読めなくても言える
+    assert_eq!(read([expr(), None, on(), off()]), PublicAccess::SomeOff);
+
+    // 4値をまとめて式で書くこともできる
+    let whole = bag(&[(
+        "PublicAccessBlockConfiguration",
+        CfnValue::reference("Conf").unwrap(),
+    )]);
+    assert_eq!(public_access(Some(&whole)), PublicAccess::Expression);
+    assert_eq!(public_access(None), PublicAccess::NotSet);
     assert_eq!(
         public_access(Some(&PropertyBag::new())),
-        PublicAccess::Unknown
+        PublicAccess::NotSet
     );
 }
 
@@ -838,11 +835,11 @@ fn tokyo_pool(nodes: &[u32]) -> RegionConcurrency {
 fn an_unreserved_function_is_measured_against_the_shared_pool_not_the_account_limit() {
     let detail = inspector::concurrency_detail(sim_core::NodeId(0), None, 9.0, &[tokyo_pool(&[0])]);
     assert!(
-        detail.contains("この関数: 9 slots"),
+        detail.contains("この関数 9"),
         "関数自身の値が出ていない: {detail}"
     );
     assert!(
-        detail.contains("使用 980 / 988 slots"),
+        detail.contains("980 / 988 を使用中"),
         "分母が unreserved_pool になっていない: {detail}"
     );
     assert!(
@@ -860,14 +857,14 @@ fn an_unreserved_function_is_measured_against_the_shared_pool_not_the_account_li
 fn a_reserved_function_is_measured_against_its_own_reservation() {
     let detail =
         inspector::concurrency_detail(sim_core::NodeId(0), Some(12), 9.0, &[tokyo_pool(&[0])]);
-    assert_eq!(detail, "この関数: 9 / 12 slots");
+    assert_eq!(detail, "この関数 9 ／ 上限 12");
 }
 
 /// 観測が無いときは数を作らない（撤去済みのノードなど）。
 #[test]
 fn a_function_without_a_pool_observation_shows_only_its_own_value() {
     let detail = inspector::concurrency_detail(sim_core::NodeId(9), None, 3.0, &[tokyo_pool(&[0])]);
-    assert_eq!(detail, "この関数: 3 slots");
+    assert_eq!(detail, "この関数 3");
 }
 
 // =============================================================================
@@ -983,8 +980,13 @@ fn the_number_alone_tells_full_from_over() {
     assert_eq!(almost.text, "99%");
     assert_eq!(over.text, "100%");
     assert_ne!(almost.text, over.text, "数字だけでは見分けられない");
-    // 「超過」の字は桁の規則には入れない——足すのは呼び側
-    assert!(!over.text.contains("超過"));
+    // 何の 100% かを言うのは `load_text`——桁の規則には入れない
+    assert_eq!(inspector::load_text(0.999), "99%");
+    assert_eq!(
+        inspector::load_text(1.004),
+        "上限の100%をわずかに超えています"
+    );
+    assert_eq!(inspector::load_text(1.25), "上限の125%（25%オーバー）");
     let exact = inspector::utilization(1.0);
     assert!(!exact.over);
     assert_eq!(exact.text, "100%");

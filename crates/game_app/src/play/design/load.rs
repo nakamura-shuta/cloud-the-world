@@ -45,8 +45,40 @@ pub struct LoadDraft {
     /// シナリオの需要の点（時刻の字・rps の字・docs/61 §5.2a）。正本は [`sim_core::Mission::demand`]。
     /// 倍率とは補間規則が違う（需要は折れ線・倍率は階段）ので、器も別に持つ。
     pub demand: Vec<(String, String)>,
-    /// 直前の「まとめて適用」で出た理由（押しても何も起きない、を防ぐ）。
-    pub errors: Vec<String>,
+    /// 理由を欄のそばに出すか。打っている途中から叱らないよう、1度適用に失敗してから出す。
+    /// 理由そのものは持たない——毎フレーム [`settle`] に訊くので、直せばその場で消える。
+    pub checked: bool,
+    /// 次に描くとき、最初の理由が見える所まで送るか
+    pub reveal: bool,
+}
+
+/// 直す欄。数字は [`LoadDraft`] のそれぞれの並びの中の位置
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Entry(usize),
+    Point(usize),
+    Demand(usize),
+}
+
+/// 当てられない理由と、直す欄
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FieldError {
+    pub field: Field,
+    pub text: String,
+}
+
+/// 入口の量の字を読む。空欄は「入口を外す」。
+///
+/// 使える値かは `TrafficSource::is_valid` の1本——ここで書き直さない。
+pub fn parse_entry(text: &str) -> Result<Option<TrafficSource>, &'static str> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    match t.parse::<f64>() {
+        Ok(rps) if TrafficSource { rps }.is_valid() => Ok(Some(TrafficSource { rps })),
+        _ => Err("0より大きい数にしてください。入力を止めるには空欄にします"),
+    }
 }
 
 /// 検証を通った、当てられる形。
@@ -99,9 +131,16 @@ impl LoadDraft {
                 .iter()
                 .map(|d| (d.t_min.to_string(), d.rps.to_string()))
                 .collect(),
-            errors: Vec::new(),
+            checked: false,
+            reveal: false,
         }
     }
+}
+
+const BAD_TIME: &str = "時刻は分で入力してください（例: 9:00 は 540）";
+
+fn same_time(t_min: u32) -> String {
+    format!("{t_min}分の設定が重複しています。どちらかを削除してください")
 }
 
 /// 打ちかけを、当てられる形へ検証する（純関数）。
@@ -118,76 +157,89 @@ pub fn settle(
     city: &CityGraph,
     // 需要を触れる場か（docs/61 §5.2a）——ミッションでは作者の宣言である
     can_edit_demand: bool,
-) -> Result<Settled, Vec<String>> {
+) -> Result<Settled, Vec<FieldError>> {
     let mut entries = Vec::new();
-    let mut errors = Vec::new();
+    let mut errors: Vec<FieldError> = Vec::new();
+    let mut wrong = |field: Field, text: String| errors.push(FieldError { field, text });
 
-    for (node, text) in &draft.entries {
+    for (i, (node, text)) in draft.entries.iter().enumerate() {
         if city.graph.node(*node).is_none() {
             // 黙って飛ばさない——窓を開いたあとに撤去された
-            errors.push("盤面から消えた建物があります（窓を開き直してください）".to_owned());
+            wrong(
+                Field::Entry(i),
+                "盤面から消えた建物です。窓を開き直してください".to_owned(),
+            );
             continue;
         }
-        let t = text.trim();
-        if t.is_empty() {
-            entries.push((*node, None));
-            continue;
-        }
-        match t.parse::<f64>() {
-            // 判定は `TrafficSource::is_valid` の1本——ここで書き直さない
-            Ok(rps) if TrafficSource { rps }.is_valid() => {
-                entries.push((*node, Some(TrafficSource { rps })));
-            }
-            _ => errors.push(format!(
-                "入口の量が読めません: 「{t}」（有限で 0 より大きい数）"
-            )),
+        match parse_entry(text) {
+            Ok(traffic) => entries.push((*node, traffic)),
+            Err(why) => wrong(Field::Entry(i), why.to_owned()),
         }
     }
 
-    let mut points = Vec::new();
-    for (at, factor) in &draft.points {
+    let mut points: Vec<(u32, f64)> = Vec::new();
+    for (i, (at, factor)) in draft.points.iter().enumerate() {
         let (at, factor) = (at.trim(), factor.trim());
         if at.is_empty() && factor.is_empty() {
             continue;
         }
-        match (at.parse::<u32>(), factor.parse::<f64>()) {
-            (Ok(t), Ok(x)) => points.push((t, x)),
-            _ => errors.push(format!("倍率の点が読めません: 「{at}」「{factor}」")),
+        let t = at.parse::<u32>();
+        // 倍率として使えるかは `LoadScale::new` に訊く——有限・非負の判定をここで書き直さない
+        let x = factor
+            .parse::<f64>()
+            .ok()
+            .filter(|x| LoadScale::new(vec![(0, *x)]).is_ok());
+        if t.is_err() {
+            wrong(Field::Point(i), BAD_TIME.to_owned());
+        }
+        if x.is_none() {
+            wrong(
+                Field::Point(i),
+                "倍率は0以上の数で入力してください（例: 5）".to_owned(),
+            );
+        }
+        if let (Ok(t), Some(x)) = (t, x) {
+            // 後から置いたほうを黙って勝たせない
+            if points.iter().any(|(other, _)| *other == t) {
+                wrong(Field::Point(i), same_time(t));
+            }
+            points.push((t, x));
         }
     }
-    // 最後の砦は `LoadScale::new`——有限・非負の判定をここで書き直さない
-    let scale = match LoadScale::new(points) {
-        Ok(s) => s,
-        Err(_) => {
-            errors.push("倍率は有限で 0 以上である必要があります".to_owned());
-            LoadScale::none()
-        }
-    };
+    let scale = LoadScale::new(points).unwrap_or_else(|_| LoadScale::none());
 
     // --- シナリオの需要（docs/61 §5.2a）---
     // 需要は折れ線なので、同じ時刻に2つ置くと傾きが定まらない（重複を弾く）。
     // `Mission::demand_at` が昇順を前提にするので、ここで並べ替える。
     let demand = if can_edit_demand {
         let mut pts: Vec<sim_core::mission::DemandPoint> = Vec::new();
-        for (at, rps) in &draft.demand {
+        for (i, (at, rps)) in draft.demand.iter().enumerate() {
             let (at, rps) = (at.trim(), rps.trim());
             if at.is_empty() && rps.is_empty() {
                 continue;
             }
-            match (at.parse::<u32>(), rps.parse::<f64>()) {
-                (Ok(t), Ok(r)) if r.is_finite() && r >= 0.0 => {
-                    pts.push(sim_core::mission::DemandPoint { t_min: t, rps: r });
+            let t = at.parse::<u32>();
+            let r = rps
+                .parse::<f64>()
+                .ok()
+                .filter(|r| r.is_finite() && *r >= 0.0);
+            if t.is_err() {
+                wrong(Field::Demand(i), BAD_TIME.to_owned());
+            }
+            if r.is_none() {
+                wrong(
+                    Field::Demand(i),
+                    "毎秒のリクエスト数は0以上の数で入力してください（例: 200）".to_owned(),
+                );
+            }
+            if let (Ok(t_min), Some(rps)) = (t, r) {
+                if pts.iter().any(|d| d.t_min == t_min) {
+                    wrong(Field::Demand(i), same_time(t_min));
                 }
-                _ => errors.push(format!(
-                    "需要の点が読めません: 「{at}」「{rps}」（時刻は分・量は有限で 0 以上）"
-                )),
+                pts.push(sim_core::mission::DemandPoint { t_min, rps });
             }
         }
         pts.sort_by_key(|d| d.t_min);
-        if pts.windows(2).any(|w| w[0].t_min == w[1].t_min) {
-            // 後勝ちにしない
-            errors.push("需要の点に同じ時刻が2つあります".to_owned());
-        }
         Some(pts)
     } else {
         None
@@ -220,7 +272,7 @@ mod tests {
             demand: Vec::new(),
             entries: vec![(node, text.to_owned())],
             points: Vec::new(),
-            errors: Vec::new(),
+            ..Default::default()
         }
     }
 
@@ -259,7 +311,7 @@ mod tests {
             demand: Vec::new(),
             entries: vec![(a, "100".into()), (b, "たくさん".into())],
             points: Vec::new(),
-            errors: Vec::new(),
+            ..Default::default()
         };
         assert!(settle(&d, &city, false).is_err());
     }
@@ -273,7 +325,7 @@ mod tests {
             demand: Vec::new(),
             entries: vec![(a, "x".into()), (b, "y".into())],
             points: Vec::new(),
-            errors: Vec::new(),
+            ..Default::default()
         };
         assert_eq!(settle(&d, &city, false).unwrap_err().len(), 2);
     }
@@ -282,7 +334,7 @@ mod tests {
     fn a_removed_building_is_a_reason_not_a_silent_skip() {
         let (city, _) = board();
         let e = settle(&draft(NodeId(999), "100"), &city, false).unwrap_err();
-        assert!(e[0].contains("消えた"), "{e:?}");
+        assert!(e[0].text.contains("消えた"), "{e:?}");
     }
 
     #[test]
@@ -292,7 +344,7 @@ mod tests {
             demand: Vec::new(),
             entries: vec![(id, "100".into())],
             points: vec![("40".into(), "5".into()), ("80".into(), "1".into())],
-            errors: Vec::new(),
+            ..Default::default()
         };
         let got = settle(&d, &city, false).unwrap();
         assert_eq!(got.scale.at(39), 1.0);
@@ -307,7 +359,7 @@ mod tests {
             demand: Vec::new(),
             entries: vec![(id, "100".into())],
             points: vec![(String::new(), String::new())],
-            errors: Vec::new(),
+            ..Default::default()
         };
         assert!(
             settle(&both_blank, &city, false)
@@ -356,7 +408,7 @@ mod tests {
             ("60".to_owned(), "20".to_owned()),
         ];
         let e = settle(&d, &city, true).unwrap_err();
-        assert!(e.iter().any(|m| m.contains("同じ時刻")), "{e:?}");
+        assert!(e.iter().any(|m| m.text.contains("重複")), "{e:?}");
     }
 
     /// 並べ替えは確定のときに——`Mission::demand_at` は昇順を前提にする。

@@ -9,7 +9,8 @@
 //! | 正本を持たない建物の撤去 | 訊かない | 置き直せる。置いた建物は必ず正本を持つので、来るのは対応表を持たないノードだけ |
 //! | 未保存のまま遊びを離れる | 訊く | その回の作業が消える（`FILE ●` が言う「未保存」と揃える） |
 //! | 保存済みで離れる | 訊かない | 失うものが無い |
-//! | `LOAD` ／ 置き換え取り込み | 訊かない（注意文のまま） | `FILE` の窓の中で、押す前に `※` が出ている |
+//! | 未保存のまま盤面を丸ごと置き換える（読み込み・置き換えの取り込み・読み直し） | 訊く | 離れるときと同じものが消える。押す前の `※` だけでは足りなかった（2026-12-24 UI チェック 01） |
+//! | 足す取り込み・置き換えに失敗する操作 | 訊かない | いまの盤面は残る |
 
 use bevy::prelude::*;
 use bevy_egui::egui;
@@ -34,6 +35,62 @@ pub struct PendingRemoveInfo {
 /// 離脱の確認待ち。行き先は1つ（遊びから出る）なので中身は持たない。
 #[derive(Resource, Default)]
 pub struct PendingLeave(pub bool);
+
+/// 盤面を丸ごと置き換える操作。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReplaceBoard {
+    /// 保存した盤面を読み込む
+    Load,
+    /// テンプレートを取り込む（足さない）
+    Import(std::path::PathBuf),
+    /// 元テンプレートを読み直す
+    Recover,
+}
+
+/// 置き換えの確認。訊いている間と「続ける」と答えた後を、1つの器の腕で持つ
+/// ——別々に持つと、両方が埋まる状態が生まれる。
+#[derive(Resource, Debug, Default, PartialEq, Eq)]
+pub enum PendingReplace {
+    #[default]
+    None,
+    /// 訊いている
+    Asking(ReplaceBoard),
+    /// 続けると答えた。実際に置き換える系統が取り出す
+    Confirmed(ReplaceBoard),
+}
+
+/// 盤面を丸ごと置き換える系統（`run_load`・`run_import`・`run_recover`）が通る関所。
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct ReplaceGuard<'w> {
+    pending: ResMut<'w, PendingReplace>,
+    dialog: ResMut<'w, FrontDialog>,
+}
+
+impl ReplaceGuard<'_> {
+    /// 続けると答えた操作を取り出す（`mine` に当たるものだけ）。
+    pub fn take_confirmed(&mut self, mine: fn(&ReplaceBoard) -> bool) -> Option<ReplaceBoard> {
+        // 当たるまで可変で触らない——触るだけで「変わった」になる
+        if !matches!(&*self.pending, PendingReplace::Confirmed(what) if mine(what)) {
+            return None;
+        }
+        match std::mem::take(&mut *self.pending) {
+            PendingReplace::Confirmed(what) => Some(what),
+            _ => None,
+        }
+    }
+
+    /// 失うものがあれば窓を開いて `true`。呼び手は何も変えずに戻る。
+    ///
+    /// 呼ぶのは、置き換えに使う中身を読めた後——読めないファイルのために訊くと、
+    /// 「続ける」と答えてから失敗を見せることになる。
+    pub fn asks(&mut self, unsaved: bool, what: ReplaceBoard) -> bool {
+        if unsaved {
+            *self.pending = PendingReplace::Asking(what);
+            self.dialog.open(FrontWindow::ConfirmReplace);
+        }
+        unsaved
+    }
+}
 
 /// 確認の答え。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,19 +145,23 @@ pub fn remove_window(ctx: &egui::Context, pending: &PendingRemove) -> Answer {
     let mut answer = Answer::Waiting;
     egui::Modal::new(egui::Id::new("confirm_remove")).show(ctx, |ui| {
         ui.set_min_width(380.0);
-        ui.heading(format!("{} を取り外しますか？", p.name));
+        ui.heading(format!("{} を設計図から削除しますか？", p.name));
         ui.separator();
-        // テンプレートから消えることを言い切る
-        ui.label(format!("テンプレートから {} を消します。", p.logical));
+        // 盤面から外すだけではないことを言い切る
+        ui.label(format!(
+            "設計図から {} を消します。書き出すファイルにも入らなくなります。",
+            p.logical
+        ));
         if p.links > 0 {
-            ui.label(format!("繋がっている線 {} 本も消えます。", p.links));
+            ui.label(format!("つながっている線 {} 本も消えます。", p.links));
         }
         // 戻せないことを言う（`undo` は無い）
         ui.weak("※ 取り消せません");
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
-            let yes = egui::Button::new("取り外す").fill(egui::Color32::from_rgb(120, 40, 30));
+            let yes =
+                egui::Button::new("設計図から削除").fill(egui::Color32::from_rgb(120, 40, 30));
             if ui.add(yes).clicked() {
                 answer = Answer::Yes;
             }
@@ -125,7 +186,9 @@ pub fn leave_window(ctx: &egui::Context, to_missions: bool) -> Answer {
         ui.separator();
         // `FILE ●` が言っていることを、ここでも言う
         ui.label("保存していない盤面は失われます。");
-        ui.weak("※ 残すには先に保存");
+        ui.weak(
+            "変更を残すには、「取消」→「ファイル（未保存）」→「盤面を保存」の順に押してください。",
+        );
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
@@ -138,6 +201,73 @@ pub fn leave_window(ctx: &egui::Context, to_missions: bool) -> Answer {
         });
     });
     answer
+}
+
+/// 置き換えの確認窓。
+pub fn replace_window(ctx: &egui::Context, pending: &PendingReplace) -> Answer {
+    let PendingReplace::Asking(what) = pending else {
+        // 中身が無いのに窓だけ残っている——空の窓を出さず、閉じさせる
+        return Answer::No;
+    };
+    let (heading, keep, go) = match what {
+        ReplaceBoard::Load => (
+            "保存した盤面を読み込みますか？".to_string(),
+            // 「先に保存」を勧めない——保存先は1つなので、読み込みたい盤面のほうが消える
+            "「取消」→「盤面を保存」でいまの変更を残すと、前に保存した盤面は上書きされます。",
+            "保存せずに読み込む",
+        ),
+        ReplaceBoard::Import(path) => (
+            format!(
+                "{} を取り込みますか？",
+                path.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.display().to_string())
+            ),
+            "残すには、「取消」→「盤面を保存」の順に押してください。",
+            "保存せずに取り込む",
+        ),
+        ReplaceBoard::Recover => (
+            "元のテンプレートを読み直しますか？".to_string(),
+            "残すには、「取消」→「盤面を保存」の順に押してください。",
+            "保存せずに読み直す",
+        ),
+    };
+    let mut answer = Answer::Waiting;
+    egui::Modal::new(egui::Id::new("confirm_replace")).show(ctx, |ui| {
+        ui.set_min_width(380.0);
+        ui.heading(heading);
+        ui.separator();
+        ui.strong("保存していない変更があります。");
+        ui.label("続けると盤面が置き換わり、その変更は元に戻せません。");
+        ui.weak(keep);
+        ui.add_space(8.0);
+        ui.separator();
+        ui.horizontal(|ui| {
+            let yes = egui::Button::new(go).fill(egui::Color32::from_rgb(120, 40, 30));
+            if ui.add(yes).clicked() {
+                answer = Answer::Yes;
+            }
+            if ui.button("取消").clicked() {
+                answer = Answer::No;
+            }
+        });
+    });
+    answer
+}
+
+/// 置き換えの確認の答えを当てる。どちらでも `FILE` の窓へ戻す
+/// ——頼んだのも、結果や「盤面を保存」が出るのもそこである。
+pub fn settle_replace(answer: Answer, dialog: &mut FrontDialog, pending: &mut PendingReplace) {
+    match answer {
+        Answer::Waiting => return,
+        Answer::No => *pending = PendingReplace::None,
+        Answer::Yes => {
+            if let PendingReplace::Asking(what) = std::mem::take(pending) {
+                *pending = PendingReplace::Confirmed(what);
+            }
+        }
+    }
+    dialog.open(FrontWindow::File);
 }
 
 /// 撤去を頼む（docs/50 §4.2 判断6・docs/71 R3-2 まとまり C）。盤面の右クリックと、インスペクタの

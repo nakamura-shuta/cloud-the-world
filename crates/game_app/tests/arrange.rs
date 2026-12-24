@@ -344,6 +344,19 @@ fn a_later_move_takes_the_way_back_away() {
     assert_eq!(cells(&s), want, "運んだ建物のほかも動いた");
 }
 
+/// いつまで戻せるかは、並べたときに言う。ボタンの説明は、マウスを重ねるまで読めない
+#[test]
+fn arranging_says_how_long_it_can_be_undone() {
+    let mut s = board(&fixture("showcase"));
+    mess(&mut s, 1);
+    press(&mut s, TIDY);
+    let said = told(&s).expect("並べたのに何も言っていない");
+    assert!(
+        said.contains("建物を動かす前なら1回戻せます"),
+        "いつまで戻せるかが無い: {said}"
+    );
+}
+
 /// LOAD したら、前の配置へは戻せない——同じ番号の建物が同じ所に居ても、別の盤面である
 #[test]
 fn a_new_board_forgets_the_way_back() {

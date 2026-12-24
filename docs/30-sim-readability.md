@@ -66,7 +66,8 @@
 `play/simulation/observed.rs` は**文言の純関数も番人も揃っていた**のに、`hud.rs` が
 **1つも呼ばず `format!` を直書き**していた。⚠️ **「実装済み」に見えて画面には
 出ていない**、いちばん気付きにくい形。番人
-（`structure.rs::the_observed_lines_come_from_the_pure_functions`）で固定した。
+（`structure.rs::the_observed_lines_come_from_the_pure_functions`）で固定した
+（2026-12-24 に、画面に出た行を純関数の戻り値と比べる試験 `hud_mission::the_running_numbers_are_worded_in_one_place` へ置き換えた）。
 
 ⚠️ **「読み手ゼロ」の値のうち、意味が分かるものだけ**を出す:
 

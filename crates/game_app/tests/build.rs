@@ -2785,8 +2785,8 @@ fn the_fixtures_for_the_real_machine_check_show_what_they_promise() {
         .derived_units
         .first()
         .expect("A: 台数の報告が無い");
-    assert!(u.range_line().contains("2～17") && u.range_line().contains("正本"));
-    assert!(u.start_line().contains("9 台") && u.start_line().contains("正本"));
+    assert!(u.range_line().contains("2～17") && u.range_line().contains("設計図"));
+    assert!(u.start_line().contains("9 台") && u.start_line().contains("設計図"));
     assert_eq!(u.fallback_line(), None, "A: 診断が出てしまう");
 
     // B: MaxSize も DesiredCapacity も参照式 → どの行も「正本」と言わない
@@ -2806,7 +2806,7 @@ fn the_fixtures_for_the_real_machine_check_show_what_they_promise() {
         u.range_line()
     );
     assert!(
-        !u.start_line().contains("正本"),
+        !u.start_line().contains("設計図"),
         "⚠️ **B の開始行が「正本」と言っている**: {}",
         u.start_line()
     );
@@ -3252,7 +3252,7 @@ fn the_retired_edge_reaches_the_screen_text() {
     assert!(
         summarize(&built.report, &Default::default(), None)
             .iter()
-            .all(|(h, _)| !h.contains("撤去")),
+            .all(|(h, _)| !h.contains("外した線")),
         "⚠️ **消えた線が無いのに節が出ている**"
     );
 
@@ -3265,7 +3265,7 @@ fn the_retired_edge_reaches_the_screen_text() {
     let sections = summarize(&again.report, &Default::default(), None);
     let retired = sections
         .iter()
-        .find(|(h, _)| h.contains("撤去"))
+        .find(|(h, _)| h.contains("外した線"))
         .unwrap_or_else(|| {
             panic!(
                 "⚠️ **撤去した線が画面に出ていない**（節: {:?}）",
@@ -3770,5 +3770,5 @@ fn the_heading_for_dropped_subscriptions_fits_all_three_reasons() {
         "{body}"
     );
     // 「誤り」と読ませない——正本には残る
-    assert!(section.0.contains("正本"), "{}", section.0);
+    assert!(section.0.contains("設計図"), "{}", section.0);
 }

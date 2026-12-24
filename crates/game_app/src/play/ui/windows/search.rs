@@ -33,11 +33,7 @@ pub enum Answer {
     /// まだ何も選んでいない
     Waiting,
     /// 盤面に在るものへ行く（切替 → 選択 → カメラ）
-    Go {
-        node: sim_core::NodeId,
-        cell: (i32, i32),
-        region: Option<String>,
-    },
+    Go(sim_core::NodeId),
     /// 閉じた
     Close,
 }
@@ -52,7 +48,7 @@ pub fn open(dialog: &mut FrontDialog, input: &mut SearchInput) {
 pub fn search_button(ui: &mut egui::Ui, dialog: &mut FrontDialog) -> bool {
     // 字はフォントに在るものだけ（番人 `the_ui_only_uses_glyphs_some_loaded_font_has`。
     // 同梱フォントに無くても、絵文字のフォールバックに在れば出る）
-    ui.button("🔍")
+    ui.button("🔍 検索")
         .on_hover_text(
             "さがす: サービス名・論理ID・説明・診断から、置いた建物を探します（⌘F / Ctrl+F）",
         )
@@ -103,7 +99,7 @@ pub fn window(
             answer = Answer::Close;
         }
     });
-    if matches!(answer, Answer::Close | Answer::Go { .. }) {
+    if matches!(answer, Answer::Close | Answer::Go(_)) {
         dialog.close();
     }
     answer
@@ -114,32 +110,35 @@ fn row(ui: &mut egui::Ui, hit: &Hit, here: Option<&str>) -> Option<Answer> {
     let mut out = None;
     ui.horizontal(|ui| {
         match &hit.place {
-            Place::OnBoard { node, cell, region } => {
-                let elsewhere = region.as_deref().is_some_and(|r| Some(r) != here);
-                let label = if elsewhere {
-                    // どのリージョンのものかを添える（docs/65 §5）
-                    format!("{}  〔{}〕", hit.title, region.as_deref().unwrap_or("-"))
-                } else {
-                    hit.title.clone()
+            Place::OnBoard {
+                node,
+                region,
+                global,
+            } => {
+                // いま見ている地面に無いものは、どこに在るかを添える（docs/65 §5）
+                let label = match region.as_deref().filter(|r| Some(*r) != here) {
+                    Some(r) => format!("{}  〔{r}〕", hit.title),
+                    None if *global => format!("{}  〔GLOBAL 帯〕", hit.title),
+                    None => hit.title.clone(),
                 };
                 if ui.button(label).clicked() {
-                    out = Some(Answer::Go {
-                        node: *node,
-                        cell: *cell,
-                        region: region.clone(),
-                    });
+                    out = Some(Answer::Go(*node));
+                }
+                // 同名を区別する字（docs/65 §7-3）
+                if let Some(id) = &hit.logical_id {
+                    ui.weak(id.as_str());
                 }
             }
-            Place::NotOnBoard { .. } => {
-                // ボタンにしない——行ける先が無いのに押せると、画面が嘘をつく
-                ui.label(&hit.title);
-                // なぜ行けないのかを、その場で言う（docs/65 §4）
-                ui.weak("※ 盤面には出ていません");
+            // ボタンにしない——行ける先が無いのに押せると、画面が嘘をつく。
+            // 何なのかと、なぜ行けないのかをその場で言う（docs/65 §4）
+            Place::NotOnBoard { kind: Some(kind) } => {
+                ui.label(format!("{}（{kind}）", hit.title));
+                ui.weak("設計図にあります。建物としては選べません");
             }
-        }
-        // 同名を区別する字（docs/65 §7-3）
-        if let Some(id) = &hit.logical_id {
-            ui.weak(id.as_str());
+            Place::NotOnBoard { kind: None } => {
+                ui.label(&hit.title);
+                ui.weak("特定の建物ではなく、盤面全体についての注意です");
+            }
         }
         ui.weak(sources_label(&hit.sources));
     });
@@ -152,7 +151,7 @@ fn sources_label(sources: &[Source]) -> String {
         .iter()
         .map(|s| match s {
             Source::Board => "盤面",
-            Source::Document => "正本",
+            Source::Document => "設計図",
             Source::Diagnostic => "診断",
         })
         .collect();
@@ -168,9 +167,9 @@ mod tests {
     fn the_sources_are_listed_in_one_label() {
         assert_eq!(
             sources_label(&[Source::Board, Source::Document, Source::Diagnostic]),
-            "［盤面・正本・診断］"
+            "［盤面・設計図・診断］"
         );
-        assert_eq!(sources_label(&[Source::Document]), "［正本］");
+        assert_eq!(sources_label(&[Source::Document]), "［設計図］");
     }
 
     /// egui を1フレーム回す（`placement/mod.rs` の `passes` と同じ形）。
@@ -187,7 +186,9 @@ mod tests {
         for _ in 0..4 {
             ctx.begin_pass(input.take());
             draw();
-            if !ctx.end_pass().platform_output.requested_discard() {
+            let mut out = ctx.end_pass();
+            out.textures_delta.clear();
+            if !out.platform_output.requested_discard() {
                 break;
             }
         }

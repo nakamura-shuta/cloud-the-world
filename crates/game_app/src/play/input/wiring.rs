@@ -210,6 +210,8 @@ pub enum LinkAction {
     /// `Invalid` と分ける——直し方が違う（相手から引き直せば済む）。`Invalid` の文言だけでは
     /// 「組み合わせが悪い」としか読めない。
     WrongWay,
+    /// 向きが逆で、引き直しても地域・VPC・輪のどれかで断られる
+    WrongWayBlocked,
     /// リージョンを跨いでいる（docs/07 §10.2-1: v1では同一リージョン内のみ）。
     /// `Invalid` と分ける——「繋がらない組み合わせ」と「海を渡れない」は直し方が別
     CrossRegion,
@@ -232,7 +234,7 @@ pub enum DropResult {
 
 impl LinkAction {
     /// 全変種。試験がここから回すので、増やしたらここも増やす（`match` と違い、コンパイルは気付かせない）。
-    pub const ALL: [LinkAction; 8] = [
+    pub const ALL: [LinkAction; 9] = [
         LinkAction::Connect,
         LinkAction::ConnectEvent,
         LinkAction::AlreadyLinked,
@@ -240,6 +242,7 @@ impl LinkAction {
         LinkAction::CrossVpc,
         LinkAction::Cycle,
         LinkAction::WrongWay,
+        LinkAction::WrongWayBlocked,
         LinkAction::Invalid,
     ];
 
@@ -260,6 +263,7 @@ impl LinkAction {
             LinkAction::CrossVpc => "VPC がちがいます",
             LinkAction::Cycle => "輪になります",
             LinkAction::WrongWay => "向きが逆です",
+            LinkAction::WrongWayBlocked => "向きを変えてもつながりません",
             LinkAction::Invalid => "この向きではつながりません",
         }
     }
@@ -275,7 +279,8 @@ impl LinkAction {
             | LinkAction::CrossRegion
             | LinkAction::CrossVpc
             | LinkAction::Cycle
-            | LinkAction::WrongWay => DropResult::Say,
+            | LinkAction::WrongWay
+            | LinkAction::WrongWayBlocked => DropResult::Say,
         }
     }
 
@@ -289,6 +294,9 @@ impl LinkAction {
             LinkAction::CrossVpc => "同じ VPC の Subnet へ移すとつながります（枠へドラッグ）",
             LinkAction::Cycle => "この向きだと輪になります。逆向きか別の相手へ",
             LinkAction::WrongWay => "相手の建物から引くとつながります（上流→下流の向きで）",
+            LinkAction::WrongWayBlocked => {
+                "向きが逆です。向きを変えても、地域か VPC がちがうか、輪になるため断られます"
+            }
             LinkAction::Invalid => "この役割どうしはつながりません（入口→終端の向きで）",
         }
     }
@@ -306,6 +314,7 @@ impl LinkAction {
             LinkAction::Cycle => [1.0, 0.6, 0.2],
             // 引き直せば繋がるので、拒否の赤とも `Cycle` の橙とも分ける
             LinkAction::WrongWay => [1.0, 0.85, 0.35],
+            LinkAction::WrongWayBlocked => [0.95, 0.5, 0.55],
             LinkAction::Invalid => [1.0, 0.35, 0.3],
         }
     }
@@ -396,9 +405,16 @@ pub fn link_action(
                 LinkAction::Connect
             }
         }
-        // 逆向きなら繋がるか。同じ `can_connect_variant` を逆に当てるだけ（表を写さない）。
-        // リージョン・VPC・輪は見ない——逆向きにしても直らないので、案内すると二度手間になる
-        (Some(a), Some(b)) if wiring::can_connect_variant(b, a) => LinkAction::WrongWay,
+        // 逆向きなら繋がるか。逆向きの判定をそのまま訊く（条件を写さない）——種類だけを見ると、
+        // 引き直してから地域・VPC・輪で断られる。種類が逆なので、訊き返すのは1度で済む
+        (Some(a), Some(b)) if wiring::can_connect_variant(b, a) => {
+            match link_action(city, catalog, iac, to, from) {
+                back if back.connects() => LinkAction::WrongWay,
+                // 逆向きの線がもう在る
+                LinkAction::AlreadyLinked => LinkAction::AlreadyLinked,
+                _ => LinkAction::WrongWayBlocked,
+            }
+        }
         _ => LinkAction::Invalid,
     }
 }
@@ -1469,9 +1485,9 @@ mod tests {
         assert_eq!(at(rds, alb), LinkAction::Invalid);
         // 自分自身——逆向きも自分自身なので `Invalid`
         assert_eq!(at(ec2, ec2), LinkAction::Invalid);
-        // 逆向きなら繋がる組は `WrongWay`（相手から引き直せば済む）
-        assert_eq!(at(rds, ec2), LinkAction::WrongWay);
-        assert_eq!(at(ec2, alb), LinkAction::WrongWay);
+        // 逆向きの線がもう在る組は、引き直させない
+        assert_eq!(at(rds, ec2), LinkAction::AlreadyLinked);
+        assert_eq!(at(ec2, alb), LinkAction::AlreadyLinked);
         // どちらも繋がらないことは変わらない
         for a in [at(alb, rds), at(rds, ec2), at(ec2, ec2)] {
             assert!(!a.connects(), "⚠️ **断ったはずの辺が繋がる**: {a:?}");
@@ -1513,6 +1529,35 @@ mod tests {
         // 逆にしても繋がらない組は `Invalid` のまま——対にする
         assert_eq!(at(sns, db), LinkAction::Invalid);
         assert_eq!(at(db, sns), LinkAction::Invalid);
+    }
+
+    /// 向きを変えても地域・VPC・輪で断られるなら、「相手から引けばつながる」と言わない
+    /// （2026-12-24 UI チェック 11）——引き直してから別の理由で断られる。
+    #[test]
+    fn a_reversed_link_that_would_still_be_refused_is_not_recommended() {
+        let (mut city, catalog) = city_from(M1);
+        let ec2 = city.graph.nodes_of_service("ec2").next().unwrap();
+        let far = (city.graph).add_node(sim_core::ServiceRef::new("rds", "db.t3.small"));
+        city.pos.insert(far, (0, 0));
+        let at = |city: &CityGraph, a, b| link_action(city, &catalog, &Default::default(), a, b);
+        assert_eq!(
+            at(&city, far, ec2),
+            LinkAction::WrongWay,
+            "前提: 逆なら繋がる"
+        );
+        (city.graph).set_region(far, Some("us-east-1".into()));
+        assert_eq!(
+            at(&city, ec2, far),
+            LinkAction::CrossRegion,
+            "前提: 地域がちがう"
+        );
+        assert_eq!(at(&city, far, ec2), LinkAction::WrongWayBlocked);
+        assert!(!at(&city, far, ec2).connects());
+        assert!(
+            !LinkAction::WrongWayBlocked
+                .hint()
+                .contains("引くとつながります")
+        );
     }
 
     /// FIFO の Topic と関数は、どちらの向きでも繋がらないので `Invalid`（docs/57 §4.3）——

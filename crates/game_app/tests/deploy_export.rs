@@ -986,11 +986,13 @@ fn draw_deploy_section(
     let mut pressable = None;
     let mut out = None;
     for _ in 0..2 {
-        out = Some(ctx.run_ui(Default::default(), |ctx| {
+        let mut o = ctx.run_ui(Default::default(), |ctx| {
             egui::Area::new("probe".into()).show(ctx, |ui| {
                 pressable = Some(deploy_section(ui, prepared));
             });
-        }));
+        });
+        o.textures_delta.clear();
+        out = Some(o);
     }
     (pressable, drawn_texts(&out.expect("2フレーム回した")))
 }

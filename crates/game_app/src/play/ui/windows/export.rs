@@ -57,9 +57,20 @@ impl ExportFormat {
     /// 画面に出す名前（純関数）。
     pub fn label(self) -> &'static str {
         match self {
-            ExportFormat::CfnJson => "CloudFormation (JSON)",
-            ExportFormat::CdkTypeScript => "CDK (TypeScript)",
-            ExportFormat::CfnDeployment => "CloudFormation（デプロイ用）",
+            ExportFormat::CfnJson => "CloudFormation（再取り込み用 JSON）",
+            ExportFormat::CdkTypeScript => "CDK（TypeScript）",
+            ExportFormat::CfnDeployment => "CloudFormation（デプロイ用 JSON）",
+        }
+    }
+
+    /// 何のための形式か（純関数）。選ぶ前に読めるように、名前と並べて出す。
+    pub fn purpose(self) -> &'static str {
+        match self {
+            ExportFormat::CfnJson => "設計図をそのまま書きます。このゲームに取り込み直せます",
+            ExportFormat::CdkTypeScript => "コードとして渡します。このゲームには直接読み込めません",
+            ExportFormat::CfnDeployment => {
+                "不足する設定を補ったコピーを作ります。補う内容を確認してください"
+            }
         }
     }
 
@@ -120,6 +131,9 @@ pub fn prepare_deployment(
     Some(deploy_export::prepare(&board.input(state, document)))
 }
 
+/// 上書きを許すチェックの字。断るときの案内も同じ字で指す
+const OVERWRITE: &str = "既存のファイルを上書きする";
+
 /// 保存先の入力と、押された要求。
 ///
 /// 要求を置くだけ——左パネルを描いている最中にファイルを書かない（取り込みと同じ）。
@@ -128,9 +142,9 @@ pub struct ExportPathInput {
     pub path: String,
     /// 書き出す形式（docs/40 段3）。既定は往復できる CFn
     pub format: ExportFormat,
-    /// どの保存先について上書きを許したか。許しは保存先と一組で持つ——`bool` だと、
-    /// 前の保存先で許したまま道を書き換えると元テンプレートを消せてしまう
-    pub overwrite_for: Option<String>,
+    /// どの保存先へ、どの形式で上書きすることを許したか。許しは保存先・形式と一組で持つ——
+    /// `bool` だと、前の保存先で許したまま道や形式を変えて、許していないファイルを消せてしまう
+    pub overwrite_for: Option<(String, ExportFormat)>,
     /// 「書き出す」が押された
     pub requested: bool,
     /// 「元テンプレートを読み直す」が押された（docs/17 §6.1 の復帰の道）。
@@ -141,13 +155,34 @@ pub struct ExportPathInput {
     pub edited: bool,
 }
 
-/// いまの保存先について上書きが許されているか（純関数）。道を変えれば自動的に外れ、
-/// 画面のチェックもこれを表示するので、見た目と実際が食い違わない。
+/// いまの保存先と形式について上書きが許されているか（純関数）。画面のチェックもこれを表示するので、
+/// 見た目と実際が食い違わない。変えたら許しそのものを捨てるのは [`drop_stale_permission`]。
 pub fn overwrite_allowed(input: &ExportPathInput) -> bool {
     match &input.overwrite_for {
-        Some(allowed) => allowed == input.path.trim(),
+        Some((path, format)) => path == input.path.trim() && *format == input.format,
         None => false,
     }
+}
+
+/// 保存先か形式が、許したときと変わっていたら許しを捨てる。持ち続けると、元に戻したときに
+/// 前のチェックが復活して、本人の覚えのない上書きになる。
+fn drop_stale_permission(input: &mut ExportPathInput) {
+    if !overwrite_allowed(input) {
+        input.overwrite_for = None;
+    }
+}
+
+/// 拡張子がほかの形式のものなら、いまの形式に合う保存先（純関数）。
+/// 知らない拡張子や拡張子なしは、人が決めた名前なので口を出さない。
+pub fn path_for_format(path: &str, format: ExportFormat) -> Option<String> {
+    let path = Path::new(path.trim());
+    let now = path.extension()?.to_str()?;
+    let known = [ExportFormat::CfnJson, ExportFormat::CdkTypeScript];
+    (now != format.extension() && known.iter().any(|f| f.extension() == now)).then(|| {
+        path.with_extension(format.extension())
+            .display()
+            .to_string()
+    })
 }
 
 /// 直前の書き出しの結果。画面に出すためだけに持つ。
@@ -206,7 +241,7 @@ impl std::fmt::Display for ExportUiError {
             ExportUiError::Stopped(block) => write!(f, "{}", block.line()),
             ExportUiError::WouldOverwrite { path } => write!(
                 f,
-                "{path} は既にあります。消してよければ「上書きする」を入れてください"
+                "同じ名前のファイルがあります（{path}）。別の名前にするか、「{OVERWRITE}」にチェックしてください"
             ),
             ExportUiError::Write { path, detail } => write!(f, "{path} へ書けません: {detail}"),
             ExportUiError::CannotDeploy(list) => {
@@ -275,9 +310,11 @@ impl ExportBlock {
     pub fn line(&self) -> String {
         match self {
             ExportBlock::Omitted(n) => {
-                format!("セーブに入れなかった値が{n}件あるので書き出せません")
+                format!("保存時に省いた値が{n}件あるので書き出せません")
             }
-            ExportBlock::Secrets(n) => format!("秘密の本文を{n}件落としているので書き出せません"),
+            ExportBlock::Secrets(n) => {
+                format!("取り込み時に除外した機密値が{n}件あるので書き出せません")
+            }
         }
     }
 }
@@ -352,13 +389,13 @@ pub fn cdk_notes(report: &iac_core::cdk::CdkReport) -> Vec<String> {
     }
     if !report.generic_resources.is_empty() {
         out.push(format!(
-            "※ {}件は総称（CfnResource）で出しました——L1 のクラスが引けません",
+            "※ 専用クラスが見つからないため、{}件を汎用の CfnResource で出力しました",
             report.generic_resources.len()
         ));
     }
     if !report.unwritable_depends_on.is_empty() {
         out.push(format!(
-            "※ {}件の DependsOn を出せませんでした（指す先が正本にありません）",
+            "※ {}件の DependsOn を出せませんでした（指す先が設計図にありません）",
             report.unwritable_depends_on.len()
         ));
     }
@@ -565,6 +602,9 @@ pub fn deploy_preview_lines(prepared: &Result<Prepared, DeployError>) -> Vec<Str
             for u in list {
                 lines.push(format!("・{u}"));
             }
+            lines.push("現在、補完に対応しているのは ALB・EC2・RDS のみです".to_string());
+            // この表示は保持用で止まっていないときだけ出る（`panel`）
+            lines.push("ほかの形式なら書き出せます".to_string());
         }
         Err(e) => lines.push(e.to_string()),
     }
@@ -587,6 +627,19 @@ pub fn deploy_section(ui: &mut egui::Ui, prepared: Option<&Result<Prepared, Depl
         }
     }
     ok
+}
+
+/// 書き出せるが、そのままでは動かないこと（docs/20 §1.5）。「止まる理由」とは混ぜない
+fn activation_section(ui: &mut egui::Ui, report: &ExportReport) {
+    if report.blocks_activation() {
+        ui.colored_label(
+            egui::Color32::from_rgb(220, 170, 90),
+            "× このままでは CloudFormation で有効化できません（書き出しはできます）",
+        );
+        for line in report.activation_warnings() {
+            ui.weak(line);
+        }
+    }
 }
 
 /// HUDが書き出しセクションを描くのに要るもの。
@@ -613,6 +666,7 @@ pub fn panel(
     state: &IaCState,
     board: Option<DeployBoard<'_>>,
 ) {
+    let just_done = export.last.is_changed();
     let (input, last) = (&mut *export.path, &export.last.0);
     // 人がまだ触っていなければ、取り込み元から埋める
     if !input.edited && input.path.is_empty() {
@@ -628,7 +682,7 @@ pub fn panel(
     .show_header(ui, |ui| {
         // 対象を名前に入れる（取り込みの見出しと同じ理由）
         ui.strong("設計図を書き出す");
-        ui.weak("CloudFormation のテンプレートを書きます（位置や進行は入りません）");
+        ui.weak("CloudFormation か CDK のファイルを書きます（位置や進行は入りません）");
     })
     .body(|ui| {
         let ready = readiness(state);
@@ -648,8 +702,8 @@ pub fn panel(
                     ui.weak(format!("・{line}"));
                 }
                 ui.weak(
-                    "秘密の本文は取り込みの時点で捨てているので、\n\
-                         読み直しても戻りません（元テンプレートに値が在っても同じ）。",
+                    "取り込み時に除外した機密値は、このゲームでは復元できません\n\
+                         （元のテンプレートに値があっても、読み直しでは戻りません）。",
                 );
             }
             Readiness::BlockedByOmittedFromSave { omitted } => {
@@ -659,8 +713,8 @@ pub fn panel(
                     ExportBlock::Omitted(omitted.len()).line(),
                 );
                 ui.weak(
-                    "秘密が混ざりうる値はセーブに入れていません。\n\
-                         元のテンプレートを取り込み直すと戻ります。",
+                    "機密値が混ざりうる値は、保存するときに省いています。\n\
+                         「元テンプレートを読み直す」で復元を試せます。",
                 );
                 for o in omitted {
                     ui.weak(match &o.path {
@@ -680,7 +734,7 @@ pub fn panel(
                 // 盤面ではなく正本を出すことを画面でも言い切る。2行に分ける（docs/50 §4.1 C-7）
                 // ——`\n` を書いた文字列は rustfmt の折り返しで空白が字面に入る
                 ui.weak(format!("テンプレート（{resources}件）を書き出します。"));
-                ui.weak("盤面での配線は反映されません。");
+                ui.weak("建物の配置や、手で引いた線は含みません。");
                 // AZ を見ていないことを書き出しの前にも言う（docs/52 §3.3。窓だけだと取り込んだ Group で
                 // 一度も出ない）。「2つ以上あるから作れる」とは言わない（判定していない）
                 if has_subnet_group(state) {
@@ -692,15 +746,9 @@ pub fn panel(
                         report.read_only_omitted.len()
                     ));
                 }
-                // 「止まる理由」と混ぜない（docs/20 §1.5）——こちらは書き出せるが、そのままでは動かない
-                if report.blocks_activation() {
-                    ui.colored_label(
-                        egui::Color32::from_rgb(220, 170, 90),
-                        "× このままでは CloudFormation で有効化できません（書き出しはできます）",
-                    );
-                    for line in report.activation_warnings() {
-                        ui.weak(line);
-                    }
+                // 補って書くデプロイ用では、補った後の写しについて下で言う
+                if input.format != ExportFormat::CfnDeployment {
+                    activation_section(ui, report);
                 }
             }
         }
@@ -709,12 +757,13 @@ pub fn panel(
         // 同じ `horizontal` のボタンがパネルの外へ押し出されて押せなくなる。
         // 形式の切り替え（docs/40 段3）は欄より前に置く——後ろだと、道を打ってから形式を変えることになり、
         // 拡張子が合わない保存先が残る
-        ui.horizontal(|ui| {
-            for format in [
-                ExportFormat::CfnJson,
-                ExportFormat::CdkTypeScript,
-                ExportFormat::CfnDeployment,
-            ] {
+        ui.weak("この操作で AWS にリソースは作成されません。");
+        for format in [
+            ExportFormat::CfnJson,
+            ExportFormat::CdkTypeScript,
+            ExportFormat::CfnDeployment,
+        ] {
+            ui.horizontal_wrapped(|ui| {
                 if ui
                     .selectable_label(input.format == format, format.label())
                     .clicked()
@@ -726,8 +775,9 @@ pub fn panel(
                         input.path = default_export_path(state.last_import_path(), format);
                     }
                 }
-            }
-        });
+                ui.weak(format.purpose());
+            });
+        }
         // 戻る道まで書く（docs/40 §4.3.1。理由は `CDK_IS_NOT_IMPORTABLE`）
         if input.format == ExportFormat::CdkTypeScript {
             ui.weak(CDK_IS_NOT_IMPORTABLE);
@@ -736,13 +786,40 @@ pub fn panel(
         // 保持用で止まっているときは、補う前に止まるので出さない
         let deployable = if input.format == ExportFormat::CfnDeployment && ready.can_press() {
             let prepared = board.and_then(|b| prepare_deployment(state, b));
-            deploy_section(ui, prepared.as_ref())
+            let ok = deploy_section(ui, prepared.as_ref());
+            if let Some(Ok(p)) = &prepared {
+                let source = ExportSource::GameState(&state.bindings);
+                if let Ok(report) = preflight(&p.document, source, &state.losses) {
+                    activation_section(ui, &report);
+                }
+            }
+            ok
         } else {
             input.format != ExportFormat::CfnDeployment
         };
         if ui.text_edit_singleline(&mut input.path).changed() {
             input.edited = true;
         }
+        // 打った保存先は勝手に書き換えない。拡張子が合わないことだけを言い、1回で直せるようにする
+        if let Some(better) = path_for_format(&input.path, input.format) {
+            let name = Path::new(&better)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| better.clone());
+            ui.horizontal(|ui| {
+                ui.weak(format!(
+                    "{} の拡張子は .{} です",
+                    input.format.label(),
+                    input.format.extension()
+                ));
+                if ui.button(format!("保存先を {name} に変える")).clicked() {
+                    input.path = better;
+                    input.edited = true;
+                }
+            });
+        }
+        // 保存先と形式を変える欄は、ここまでで全部
+        drop_stale_permission(input);
         if ui
             .add_enabled(
                 ready.can_press() && deployable,
@@ -752,13 +829,10 @@ pub fn panel(
         {
             input.requested = true;
         }
-        // 許しは保存先と一組（`overwrite_allowed`）
+        // 許しは保存先・形式と一組（`overwrite_allowed`）
         let mut allowed = overwrite_allowed(input);
-        if ui
-            .checkbox(&mut allowed, "この保存先の在るファイルを上書きする")
-            .changed()
-        {
-            input.overwrite_for = allowed.then(|| input.path.trim().to_string());
+        if ui.checkbox(&mut allowed, OVERWRITE).changed() {
+            input.overwrite_for = allowed.then(|| (input.path.trim().to_string(), input.format));
         }
 
         match last {
@@ -802,6 +876,10 @@ pub fn panel(
                     });
                 }
             }
+        }
+        // 結果はボタンの下に出る。窓の中が長いと隠れて、押しても何も起きないように見える
+        if just_done && last.is_some() {
+            ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
         }
     });
 }

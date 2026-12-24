@@ -51,8 +51,8 @@ path = "tests/structure.rs"
 # 3D（`bevy_pbr` / `bevy_light` / `bevy_gltf` ほか）も音声も**1行も使っていない**。
 # `Gizmos`（配線の描画）は `2d` 側に入るので残る。
 # ⚠️ `2d` 束は `scene` と `picking` を**含む**——使っていなくても落ちない（docs/11 §2.2）
-bevy = { version = "0.19.0", default-features = false, features = ["2d"] }
-bevy_egui = "0.41.1"
+bevy = { version = "0.20.1", default-features = false, features = ["2d"] }
+bevy_egui = "0.43.2"
 sim_core = { version = "0.1.0", path = "../sim_core" }
 # インスペクタが台帳の定義（PropertyDef）とCFnの値を読む（docs/18 B4）
 iac_core = { version = "0.1.0", path = "../iac_core" }
@@ -75,4 +75,4 @@ serde_json = { version = "1.0", features = ["arbitrary_precision"] }
 # ⚠️ **「同梱フォントに在るか」だけを見ると、実際には出ている字を落とす**
 # ——**em dash は 49箇所で使われていて Ubuntu-Light に在る**。
 # ⚠️ **バージョンは `epaint` が引くものと同じ**（`Cargo.lock` が一致を保つ）。
-epaint_default_fonts = "0.35"
+epaint_default_fonts = "0.36"

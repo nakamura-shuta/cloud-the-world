@@ -65,10 +65,10 @@ pub fn window(ctx: &egui::Context, dialog: &FrontDialog, pending: &PendingRestor
     let mut answer = Answer::Waiting;
     egui::Modal::new(egui::Id::new("confirm_restore_network")).show(ctx, |ui| {
         ui.set_min_width(380.0);
-        ui.heading("既定ネットワークを戻しますか？");
+        ui.heading("不足しているネットワーク部品を追加しますか？");
         ui.separator();
         // 何を作るかを全部出す（「ほか N件」と畳まない）
-        ui.label(format!("作るもの（{}件）:", p.creates.len()));
+        ui.label(format!("追加するもの（{}件）:", p.creates.len()));
         for (id, cfn_type) in &p.creates {
             // 型は末尾だけ（`AWS::EC2::Subnet` → `Subnet`）
             let short = cfn_type.rsplit("::").next().unwrap_or(cfn_type);
@@ -76,12 +76,12 @@ pub fn window(ctx: &egui::Context, dialog: &FrontDialog, pending: &PendingRestor
                 ui.weak(format!("{}（{short}）", id.as_str()));
             });
         }
-        // 既存に触らないことを言う——「戻す」は「作り直す」ではない
+        // 既存に触らないことを言う（作り直しではない）
         ui.weak("※ すでに在るものには触れません（値も変えません）");
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.button("戻す").clicked() {
+            if ui.button("追加する").clicked() {
                 answer = Answer::Yes;
             }
             if ui.button("取消").clicked() {

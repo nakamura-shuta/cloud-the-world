@@ -69,6 +69,20 @@ const STEP: f32 = LINE_H;
 /// 逃がす回数の上限。無いと、狭い盤面で画面の外まで飛んでいく。
 const MAX_STEPS: usize = 8;
 
+/// `taken` のどれにも重ならなくなるまで、`dir`（上なら -1・下なら 1）へ1行ずつずらす（純関数）。
+/// [`MAX_STEPS`] 回で諦める。入口の印（`entrance_marks`）も同じ決まりでよける。
+pub fn clear_of(mut rect: ScreenRect, taken: &[ScreenRect], dir: f32) -> ScreenRect {
+    for _ in 0..MAX_STEPS {
+        // 矩形で見る（点だと、横に長い字を見落とす）
+        if !taken.iter().any(|t| t.overlaps(&rect)) {
+            break;
+        }
+        rect.min.1 += dir * STEP;
+        rect.max.1 += dir * STEP;
+    }
+    rect
+}
+
 /// ラベルの置き場所を決める（純関数）。
 ///
 /// `width_of` は字の画面上の幅。本番は egui の実測、試験は実測より広い見積りを渡す。
@@ -77,6 +91,7 @@ const MAX_STEPS: usize = 8;
 /// 呼び側は安定した順（`(kind, id)`）で渡すこと。
 pub fn place(labels: &[Label], width_of: impl Fn(&str) -> f32) -> Vec<PlacedLabel> {
     let mut out: Vec<PlacedLabel> = Vec::with_capacity(labels.len());
+    let mut taken: Vec<ScreenRect> = Vec::with_capacity(labels.len());
     for l in labels {
         let w = width_of(&l.text);
         // VPC は上辺、Subnet は下辺（§4.6）——同じ辺だと入れ子の親子が近づいて重なる
@@ -86,27 +101,20 @@ pub fn place(labels: &[Label], width_of: impl Fn(&str) -> f32) -> Vec<PlacedLabe
         };
         // 字は矩形の中心に対して中央揃え
         let left = anchor.0 - w / 2.0;
-        let mut baseline = anchor.1 + dir * 2.0;
-
-        let mut step = 0;
-        loop {
-            let rect = ScreenRect {
-                min: (left, baseline - LINE_H),
-                max: (left + w, baseline),
-            };
-            // すでに置いたものと重ならないこと（矩形で見る）
-            if !out.iter().any(|p| p.rect.overlaps(&rect)) || step >= MAX_STEPS {
-                out.push(PlacedLabel {
-                    id: l.id.clone(),
-                    text: l.text.clone(),
-                    at: (left, baseline),
-                    rect,
-                });
-                break;
-            }
-            baseline += dir * STEP;
-            step += 1;
-        }
+        let baseline = anchor.1 + dir * 2.0;
+        let wanted = ScreenRect {
+            min: (left, baseline - LINE_H),
+            max: (left + w, baseline),
+        };
+        // すでに置いたものと重ならないこと
+        let rect = clear_of(wanted, &taken, dir);
+        taken.push(rect);
+        out.push(PlacedLabel {
+            id: l.id.clone(),
+            text: l.text.clone(),
+            at: (rect.min.0, rect.max.1),
+            rect,
+        });
     }
     out
 }

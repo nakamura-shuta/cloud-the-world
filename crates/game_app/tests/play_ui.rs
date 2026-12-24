@@ -26,28 +26,42 @@ mod drop_forecast;
 mod edit;
 #[path = "empty_frames.rs"]
 mod empty_frames;
+#[path = "entrance_marks.rs"]
+mod entrance_marks;
 #[path = "frame_census.rs"]
 mod frame_census;
 #[path = "frame_move.rs"]
 mod frame_move;
 #[path = "held_only.rs"]
 mod held_only;
+#[path = "hud_alarm.rs"]
+mod hud_alarm;
 #[path = "hud_apply.rs"]
 mod hud_apply;
+#[path = "hud_capacity.rs"]
+mod hud_capacity;
 #[path = "hud_file.rs"]
 mod hud_file;
 #[path = "hud_frame.rs"]
 pub mod hud_frame;
+#[path = "hud_inputs.rs"]
+mod hud_inputs;
 #[path = "hud_inspector.rs"]
 mod hud_inspector;
 #[path = "hud_layout.rs"]
 mod hud_layout;
 #[path = "hud_load.rs"]
 mod hud_load;
+#[path = "hud_mission.rs"]
+mod hud_mission;
 #[path = "hud_navigation.rs"]
 mod hud_navigation;
+#[path = "hud_result.rs"]
+mod hud_result;
 #[path = "hud_top_bar.rs"]
 mod hud_top_bar;
+#[path = "hud_wording.rs"]
+mod hud_wording;
 #[path = "iac_inspector.rs"]
 mod iac_inspector;
 #[path = "inline_edit.rs"]

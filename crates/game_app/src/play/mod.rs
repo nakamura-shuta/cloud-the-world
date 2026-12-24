@@ -186,7 +186,7 @@ pub fn subnet_picker(service: Option<&sim_core::catalog::ServiceRef>) -> SubnetP
         iac_core::relation::placeable_primary_of(iac_core::plan::PROVIDER, &service.service)
     else {
         // 主リソースが決まっていない種類は、そもそも正本を持たない
-        return SubnetPicker::CannotHold("この種類は正本のリソースを持ちません".into());
+        return SubnetPicker::CannotHold("この種類は設計図のリソースを持ちません".into());
     };
     match iac_core::subnet_move::can_move(cfn_type) {
         Ok(()) => SubnetPicker::Choose,
@@ -266,6 +266,8 @@ impl Plugin for PlayPlugin {
             .init_resource::<design::load::LoadDraft>()
             .init_resource::<placement::PickedSubnets>()
             .init_resource::<ui::windows::confirm::PendingLeave>()
+            .init_resource::<ui::windows::confirm::PendingReplace>()
+            .init_resource::<simulation::result::LastFinishedRun>()
             .init_resource::<ui::windows::network_op::PendingNetworkOp>()
             .init_resource::<ui::windows::save::SandboxSaveUi>()
             .init_resource::<ui::windows::save::SandboxSaveState>()
@@ -322,6 +324,10 @@ impl Plugin for PlayPlugin {
                     // 離す前の理由（docs/72 順2）。枠の名前より後——重なったら、いま要る字を上に
                     rendering::drop_label::draw_drop_label
                         .after(rendering::enclosures::draw_enclosure_labels),
+                    // 入口の印（docs/61 §3.4）。枠の名前をよけるので、その後
+                    rendering::entrance_marks::draw_entrance_marks
+                        .after(rendering::enclosures::draw_enclosure_labels)
+                        .before(rendering::drop_label::draw_drop_label),
                     input::frame_grip::show_grip.after(ui::hud::ui),
                     // 帯の窓（docs/36 §3.1）。`hud` が開閉を扱った後に描く。名前の窓が先
                     placement::answer_name_place.after(ui::hud::ui),
@@ -384,7 +390,11 @@ impl Plugin for PlayPlugin {
                             .before(placement::place_or_remove)
                             .before(placement::select_during_run),
                         // 配置より先にジェスチャの所有者を決める。配線の判定を読むので `link_input` の後
-                        input::camera_pan::run_focus,
+                        // 建物の絵の位置が決まってから寄せる。地域を切り替えたフレームは、覚えていた
+                        // 位置へ戻した後に寄せないと、寄せた先が上書きされる
+                        input::camera_pan::run_focus
+                            .after(rendering::board_view::project)
+                            .after(rendering::board_view::remember_camera_per_region),
                         input::camera_pan::pan_input
                             .after(input::wiring::link_input)
                             // 名札を掴んだかは、ここで決めて同じフレームに渡す（docs/72 §13.3）
@@ -554,12 +564,15 @@ pub struct BoardReplaced<'w> {
     pub selection: BoardSelection<'w>,
     /// 見せ方のうち、前のフレームから持ち越すもの（空の枠の席・運んでいる建物。docs/72）
     pub projection: ResMut<'w, rendering::board_view::BoardProjection>,
+    /// 開いたままの SIMULATION の窓と、入口・トークン量の欄（docs/25 §7。前の盤面の ID を指す）
+    pub sim_panel: ui::sim_section::SimReset<'w>,
 }
 
 impl BoardReplaced<'_> {
     pub fn clear(&mut self) {
         self.selection.clear();
         self.projection.forget_the_board();
+        self.sim_panel.clear();
     }
 }
 
@@ -576,6 +589,8 @@ pub struct TransientUiReset<'w> {
     pub remove: ResMut<'w, ui::windows::confirm::PendingRemove>,
     /// 退出の確認——残ると入った瞬間に「戻りますか」が出る
     pub leave: ResMut<'w, ui::windows::confirm::PendingLeave>,
+    /// 盤面を置き換える確認——「続ける」が残ると、入った盤面が置き換わる
+    pub replace: ResMut<'w, ui::windows::confirm::PendingReplace>,
     /// 置くときの窓（Subnet 選び・論理ID 入力・引っ越し・ネットワーク操作）——
     /// どれも前の盤面の対象を握っている
     pub place_into: ResMut<'w, placement::place_into_window::PendingSubnetWindow>,
@@ -593,6 +608,8 @@ pub struct TransientUiReset<'w> {
     pub capacity: ResMut<'w, ui::windows::capacity::CapacityWindow>,
     /// 前の盤面の打ちかけを持ち越さない（docs/66 の決めること8）
     pub load_draft: ResMut<'w, design::load::LoadDraft>,
+    /// 前に走り終えた回——残ると、別の盤面の結果と差を出す
+    pub last_run: ResMut<'w, simulation::result::LastFinishedRun>,
 }
 
 impl TransientUiReset<'_> {
@@ -601,6 +618,7 @@ impl TransientUiReset<'_> {
         self.notices.clear_all();
         *self.remove = ui::windows::confirm::PendingRemove::default();
         *self.leave = ui::windows::confirm::PendingLeave::default();
+        *self.replace = ui::windows::confirm::PendingReplace::default();
         *self.place_into = placement::place_into_window::PendingSubnetWindow::default();
         *self.name = placement::name_window::PendingName::default();
         *self.subnet_move = placement::subnet_move_window::PendingSubnetMove::default();
@@ -610,6 +628,7 @@ impl TransientUiReset<'_> {
         *self.search = ui::windows::search::SearchInput::default();
         *self.capacity = ui::windows::capacity::CapacityWindow::default();
         *self.load_draft = design::load::LoadDraft::default();
+        *self.last_run = simulation::result::LastFinishedRun::default();
     }
 }
 
@@ -742,7 +761,6 @@ pub struct BoardUiReset<'w> {
     pub board: BoardReplaced<'w>,
     pub import_path: ResMut<'w, ui::windows::import::ImportPathInput>,
     pub edit_target: ResMut<'w, project::edit::EditTarget>,
-    pub sim_panel: ui::sim_section::SimReset<'w>,
     pub export_ui_state: ExportReset<'w>,
     pub drop_zone: ResMut<'w, ui::windows::import::DropAccepting>,
     pub hovering: ResMut<'w, ui::windows::import::FileHovering>,
@@ -760,7 +778,6 @@ fn clear_board_ui(design: BoardUiReset) {
         mut board,
         mut import_path,
         mut edit_target,
-        mut sim_panel,
         mut export_ui_state,
         mut drop_zone,
         mut hovering,
@@ -774,8 +791,6 @@ fn clear_board_ui(design: BoardUiReset) {
     *import_path = ui::windows::import::ImportPathInput::default();
     // 開いたままの編集も落とす——別の盤面のリソースを指したまま残る
     *edit_target = project::edit::EditTarget::default();
-    // 開いたままの SIMULATION の窓と rps の欄も落とす（docs/25 §7。前の盤面の ID を指す）
-    sim_panel.clear();
     // 書き出し先と結果も落とす（何も取り込んでいないのに書き出し先だけ埋まる）
     export_ui_state.clear();
     // 保存の結果と保存地点も落とす——前回の「保存しました」がどの盤面の話か分からず、
@@ -858,7 +873,7 @@ pub fn apply_command(
         input::controls::Command::BackToDesign => next.set(Phase::Design),
         input::controls::Command::TogglePause => {
             if let Some(sim) = sim {
-                sim.paused = !sim.paused;
+                sim.toggle_pause();
             }
         }
         input::controls::Command::SetFast(fast) => {

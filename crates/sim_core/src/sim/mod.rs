@@ -31,12 +31,12 @@ use admission::LambdaTimes;
 use cost::CostAccum;
 use nodes::NodeInfo;
 pub use nodes::{
-    DesignCapacity, accepts_traffic, design_capacity, effective_elastic, event_inflow,
-    injected_total, injected_traffic, workers_without_db_path,
+    DesignCapacity, accepts_traffic, demand_entrances, design_capacity, effective_elastic,
+    event_inflow, injected_total, injected_traffic, workers_without_db_path,
 };
 use report::weighted_p95;
 pub use report::{
-    CostLine, NodeStat, RegionConcurrency, ReservationProblem, SimSummary, TickReport,
+    CostLine, EntryFlow, NodeStat, RegionConcurrency, ReservationProblem, SimSummary, TickReport,
 };
 
 /// 「件/分」で書かれた量を内部の流量（rps）へ換算する係数。

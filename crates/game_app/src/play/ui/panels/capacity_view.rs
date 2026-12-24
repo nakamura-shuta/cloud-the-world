@@ -49,12 +49,9 @@ fn capacity_lines(perf: &PerfModel) -> Vec<CapacityLine> {
     };
     match perf {
         // 軸を1行も出さない。出荷カタログはいま全部これ
-        PerfModel::Legacy(l) => vec![
-            CapacityLine::Legacy {
-                rps: l.capacity_rps,
-            },
-            CapacityLine::Note("軸ごとの内訳はまだ移していません"),
-        ],
+        PerfModel::Legacy(l) => vec![CapacityLine::Legacy {
+            rps: l.capacity_rps,
+        }],
         PerfModel::Axis(m) => {
             let mut v = vec![CapacityLine::Header("容量")];
             for a in ThroughputAxis::ALL {
@@ -124,7 +121,7 @@ pub(crate) fn show_capacity(ui: &mut egui::Ui, perf: &PerfModel) {
             }
             // 移行前であることが分かる見た目にする（実単位の値と同じ顔をさせない）
             CapacityLine::Legacy { rps } => {
-                ui.label(format!("旧来の容量: {rps:.0} rps"));
+                ui.label(format!("処理能力の目安: {rps:.0}件/秒"));
             }
             CapacityLine::Present {
                 label,
@@ -233,12 +230,9 @@ mod tests {
                 let lines = capacity_lines(&v.perf_model());
                 assert_eq!(
                     lines,
-                    vec![
-                        CapacityLine::Legacy {
-                            rps: v.capacity_rps
-                        },
-                        CapacityLine::Note("軸ごとの内訳はまだ移していません"),
-                    ],
+                    vec![CapacityLine::Legacy {
+                        rps: v.capacity_rps
+                    }],
                     "{}/{}: 出荷カタログでは legacy の行だけが出る",
                     def.id,
                     v.id

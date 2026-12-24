@@ -319,7 +319,7 @@ fn the_badge_says_the_account_quota_only_when_the_scenario_tightened_it() {
     );
     let account: Vec<&String> = tightened
         .iter()
-        .filter(|l| l.starts_with("ACCOUNT"))
+        .filter(|l| l.starts_with("同時実行数の上限  "))
         .collect();
     assert_eq!(
         account.len(),
@@ -341,7 +341,9 @@ fn the_badge_says_the_account_quota_only_when_the_scenario_tightened_it() {
         &tight_mission(100.0, region, 1000),
     );
     assert!(
-        !default_quota.iter().any(|l| l.starts_with("ACCOUNT")),
+        !default_quota
+            .iter()
+            .any(|l| l.starts_with("同時実行数の上限  ")),
         "既定どおりなのに但し書きが出ている: {default_quota:?}"
     );
 }
@@ -650,10 +652,7 @@ fn a_provisioned_config_on_a_non_qualifier_resource_is_ignored() {
 /// 「設定なし」と見分けが付かず報告も出ない。
 #[test]
 fn an_unreadable_provisioned_value_is_reported_not_swallowed() {
-    for (raw, want) in [
-        (r#"{"Ref":"Cap"}"#, "参照式"),
-        ("-1", "並行実行数にできない値"),
-    ] {
+    for (raw, want) in [(r#"{"Ref":"Cap"}"#, "参照式"), ("-1", "使えない値")] {
         let body = format!(
             r#"{{"Type":"AWS::Lambda::Alias","Properties":{{
                 "FunctionName":{{"Ref":"Fn1"}},"FunctionVersion":"1","Name":"live",
@@ -864,10 +863,10 @@ fn an_unreadable_or_out_of_range_ephemeral_storage_is_reported() {
     for (raw, want) in [
         (r#"{"Ref":"Size"}"#, "参照式"),
         // 範囲外——実物は 512〜10,240 MB
-        ("511", "並行実行数にできない値"),
-        ("10241", "並行実行数にできない値"),
-        ("20480", "並行実行数にできない値"),
-        ("0", "並行実行数にできない値"),
+        ("511", "使えない値"),
+        ("10241", "使えない値"),
+        ("20480", "使えない値"),
+        ("0", "使えない値"),
         // 数ですらない
         (r#""2048""#, "数ではない"),
     ] {

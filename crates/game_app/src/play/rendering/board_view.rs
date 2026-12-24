@@ -327,6 +327,8 @@ pub struct ScreenState<'w> {
     pub pending_remove: ResMut<'w, crate::play::ui::windows::confirm::PendingRemove>,
     /// 離脱の確認待ち（同上）
     pub pending_leave: ResMut<'w, crate::play::ui::windows::confirm::PendingLeave>,
+    /// 盤面を丸ごと置き換える確認待ち（同上）
+    pub pending_replace: ResMut<'w, crate::play::ui::windows::confirm::PendingReplace>,
     /// いま映しているものと、その置き場所（docs/59 §17.4）。`BoardView` が「どこを映すか」で、
     /// これはその結果。書くのは整列の操作を当てるときだけ（`placement::arrange`）
     pub projection: ResMut<'w, BoardProjection>,

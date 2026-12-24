@@ -110,30 +110,30 @@ pub fn region_badge_lines(
     // バッジもセレクトボックスと同じ表記にする
     let name = |id: &str| region_label(catalog, id);
     // 役割のラベルを付ける（2026-07-31 利用者指摘）——効果が違う:
-    //   SERVERS = 料金係数を決める（距離の片端でもある）
-    //   USERS   = 距離だけ決める（料金には効かない）
-    // USERS は常に先頭で1行、距離は各 SERVERS の行に付ける（どの配置先に対する距離か分かるように）
-    let mut lines: Vec<String> = vec![format!("USERS    {}", name(demand))];
+    //   配置先       = 料金の倍率を決める（距離の片端でもある）
+    //   リクエスト元 = 距離だけ決める（料金には効かない）
+    // リクエスト元は常に先頭で1行、距離は各配置先の行に付ける（どの配置先に対する距離か分かるように）
+    let mut lines: Vec<String> = vec![format!("リクエスト元  {}", name(demand))];
     for id in placed {
         let factor = catalog.price_factor(Some(id));
         let dist = catalog.inter_latency(Some(demand), Some(id));
         // 同一リージョンの「+0ms」は書かない（情報が無く、読み飛ばしを招く）
         let far = if dist > 0.0 {
-            format!("  → +{dist:.0}ms one-way")
+            format!("  → 片道 +{dist:.0}ms")
         } else {
             String::new()
         };
-        lines.push(format!("SERVERS  {}  ×{factor:.3}{far}", name(id)));
+        lines.push(format!("配置先  {}  料金 ×{factor:.3}{far}", name(id)));
     }
     if has_globals {
-        lines.push("EDGE     global services (no region, no distance)".into());
+        lines.push("世界共通（GLOBAL）  地域も距離もありません".into());
     }
     // ゲームの都合で絞った枠だけ出す（docs/19 §9）。既定どおり（AWS と同じ1000）のときは出さない
     // ——出ていること自体が「実物と違う数を使っている」合図になる
     for id in placed {
         if mission.account_concurrency_is_tightened(Some(id)) {
             lines.push(format!(
-                "ACCOUNT  {}  {} concurrent  (AWS default: {})",
+                "同時実行数の上限  {}  {}（AWS の既定は {}）",
                 name(id),
                 mission.account_concurrency(Some(id)),
                 sim_core::concurrency::DEFAULT_ACCOUNT_CONCURRENCY
@@ -187,14 +187,14 @@ mod tests {
         let c = catalog();
         let home = c.regions[0].id.clone();
         let lines = region_badge_lines(&c, &home, &[&home], false, &plain_mission());
-        assert_eq!(lines.len(), 2, "USERS + SERVERS の2行: {lines:?}");
+        assert_eq!(lines.len(), 2, "リクエスト元 + 配置先 の2行: {lines:?}");
         assert!(
-            lines[0].starts_with("USERS"),
-            "**USERSは常に先頭で1行**（リクエスト元として常に見える）: {}",
+            lines[0].starts_with("リクエスト元  "),
+            "**リクエスト元は常に先頭で1行**（リクエスト元として常に見える）: {}",
             lines[0]
         );
         let servers = &lines[1];
-        assert!(servers.starts_with("SERVERS"), "配置先の行: {servers}");
+        assert!(servers.starts_with("配置先  "), "配置先の行: {servers}");
         assert!(
             servers.contains(&c.regions[0].name),
             "都市名が出ること: {servers}"
@@ -203,10 +203,10 @@ mod tests {
             servers.contains(&c.regions[0].id),
             "**実名ID（ap-northeast-1）も出ること**——都市名だけだと実AWSと結び付かない: {servers}"
         );
-        assert!(servers.contains('×'), "料金係数が出ること: {servers}");
+        assert!(servers.contains("料金 ×"), "料金係数が出ること: {servers}");
     }
 
-    /// 距離は各 SERVERS の行に付く（最大値を1行にまとめると、どの配置先の距離か分からない）。
+    /// 距離は各 配置先 の行に付く（最大値を1行にまとめると、どの配置先の距離か分からない）。
     /// 同一リージョンの `+0ms` は書かない。
     #[test]
     fn the_distance_belongs_to_each_placement_line() {
@@ -231,13 +231,13 @@ mod tests {
         );
         assert!(
             !one[0].contains("ms"),
-            "USERSの行には距離を書かない: {}",
+            "リクエスト元の行には距離を書かない: {}",
             one[0]
         );
 
         // 距離の違う2配置先——各行に自分の距離が付く
         let both = region_badge_lines(&c, &home, &[&near, &far], false, &plain_mission());
-        assert_eq!(both.len(), 3, "USERS + SERVERS×2: {both:?}");
+        assert_eq!(both.len(), 3, "リクエスト元 + 配置先×2: {both:?}");
         let ms = |line: &str| -> f64 {
             line.split("+")
                 .nth(1)
@@ -262,10 +262,10 @@ mod tests {
         assert_ne!(ms(&both[1]), ms(&both[2]), "行ごとに違う距離が出ること");
     }
 
-    /// USERS と SERVERS は効果が違う（2026-07-31 利用者の問いへの回答を固定する）。
+    /// リクエスト元 と 配置先 は効果が違う（2026-07-31 利用者の問いへの回答を固定する）。
     ///
-    /// - SERVERS（配置先）は料金係数を決める（距離の片端でもある）
-    /// - USERS（リクエスト元＝`Mission.demand_region`）は距離だけ決める
+    /// - 配置先（配置先）は料金係数を決める（距離の片端でもある）
+    /// - リクエスト元（リクエスト元＝`Mission.demand_region`）は距離だけ決める
     ///
     /// 片方だけでは届かない組み合わせがある——「東京に建てて（係数1.000）客は遠い」は
     /// users を固定したままでは作れない。
@@ -292,7 +292,7 @@ mod tests {
             "usersを変えても料金係数は変わらない（だから片方では代用できない）"
         );
         assert!(!at_a[1].contains("ms"), "同一リージョンなら距離は付かない");
-        assert!(users_far[1].contains("ms"), "usersが遠いと距離が付く");
+        assert!(users_far[1].contains("片道 +"), "usersが遠いと距離が付く");
     }
 
     /// Global サービス（CloudFront）はリージョンに属さないので別行で出す
@@ -302,8 +302,12 @@ mod tests {
         let c = catalog();
         let home = c.regions[0].id.clone();
         let lines = region_badge_lines(&c, &home, &[&home], true, &plain_mission());
-        assert_eq!(lines.len(), 3, "USERS + SERVERS + EDGE");
-        assert!(lines[2].starts_with("EDGE"), "別行で出ること: {}", lines[2]);
+        assert_eq!(lines.len(), 3, "リクエスト元 + 配置先 + 世界共通");
+        assert!(
+            lines[2].starts_with("世界共通（GLOBAL）"),
+            "別行で出ること: {}",
+            lines[2]
+        );
     }
 
     /// 複数リージョンに建っていたら全部出す（1つに丸めない）。v1 はリージョンを跨ぐ配線を拒否する
@@ -314,14 +318,17 @@ mod tests {
         let (a, b, d) = two_regions_at_different_distances(&c);
         let lines = region_badge_lines(&c, &a, &[&b, &d], false, &plain_mission());
         assert_eq!(
-            lines.iter().filter(|l| l.starts_with("SERVERS")).count(),
+            lines.iter().filter(|l| l.starts_with("配置先  ")).count(),
             2,
-            "リージョンの数だけSERVERSの行が出ること: {lines:?}"
+            "リージョンの数だけ配置先の行が出ること: {lines:?}"
         );
         assert_eq!(
-            lines.iter().filter(|l| l.starts_with("USERS")).count(),
+            lines
+                .iter()
+                .filter(|l| l.starts_with("リクエスト元  "))
+                .count(),
             1,
-            "USERSは配置先が何個でも1行: {lines:?}"
+            "リクエスト元は配置先が何個でも1行: {lines:?}"
         );
     }
 }

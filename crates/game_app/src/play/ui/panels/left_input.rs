@@ -12,7 +12,7 @@ use sim_core::{Catalog, Mission, ServiceRef, TickReport};
 use crate::play::design::city::CityGraph;
 use crate::play::diagnostics::notice::Notice;
 use crate::play::simulation::billing;
-use crate::play::simulation::run::SimRes;
+use crate::play::simulation::run::{SimRes, SimState};
 use crate::play::ui::hud::{curve_peak, curve_rps};
 use crate::play::ui::palette;
 use crate::play::ui::panels::region_view::region_label;
@@ -36,7 +36,7 @@ fn demand_curve(
     }
     // 足していることを言う（docs/25 §4）——黙って上げると、カーブが動いた理由がミッション側に見える
     if injected > 0.0 {
-        ui.weak(format!("+ 入口 {injected:.0} rps"));
+        ui.weak(format!("+ 入口 {injected:.0}件/秒"));
     }
     // 倍率が入っていることも言う——黙って形が変わると、ミッションの需要そのものが変わったように読める
     if !scale.is_identity() {
@@ -118,22 +118,23 @@ fn billing_curve(
 ) {
     let spent = history.last().copied().unwrap_or(0.0) as f64;
     let state = billing::budget_state(spent, projected, budget);
+    // 使った額と予算は達成条件の側が言う。ここは終わったときにどうなるかだけ（UI チェック 09）
     let (color, head) = match (sandbox, state) {
         (true, _) => (
             egui::Color32::from_rgb(150, 200, 230),
-            format!("cost ${spent:.2}"),
+            format!("料金 累計 ${spent:.2}"),
         ),
         (_, billing::BudgetState::Fine) => (
             egui::Color32::from_rgb(80, 190, 100),
-            format!("cost ${spent:.2} / ${budget:.2}  (landing ~${projected:.2})"),
+            format!("終了時の見込み 約${projected:.2}"),
         ),
         (_, billing::BudgetState::Projected) => (
             egui::Color32::from_rgb(230, 180, 90),
-            format!("cost ${spent:.2} / ${budget:.2}  (heading over: ~${projected:.2})"),
+            format!("終了時の見込み 約${projected:.2}（予算超過の見込み）"),
         ),
         (_, billing::BudgetState::Exceeded) => (
             egui::Color32::from_rgb(220, 70, 50),
-            format!("cost ${spent:.2} / ${budget:.2}  OVER BUDGET"),
+            "予算を超えました".to_string(),
         ),
     };
     ui.colored_label(color, head);
@@ -203,9 +204,91 @@ pub(crate) fn meter(ui: &mut egui::Ui, text: String, frac: f32, ok: Option<bool>
     );
 }
 
-/// ミッションの見出し・ゲーム内時計・需要カーブ。返すのは「この時刻まで飛ばしてくれ」だけで、
+/// 依頼の見出しと説明。
+pub(crate) fn mission_head(ui: &mut egui::Ui, m: &Mission) {
+    // RON の `title` と `brief` を出す（docs/50 §4.2 判断12）——id で分岐して文言を選ぶと、
+    // 足したミッションが黙って空になる
+    ui.heading(&m.title);
+    ui.label(&m.brief);
+}
+
+/// 数字を出してよいかと、設定の誤り。出してよいかは `SimState` の1本で決める（docs/30 §3.1）——
+/// `sim.is_some()` だと、設定の誤りで tick を1回も回していないのに「可用性100%・p95 0ms」が緑で出る。
+fn observed_state(sim: Option<&SimRes>) -> (SimState, &[String]) {
+    match sim {
+        Some(s) => (s.state(), s.config_problems.as_slice()),
+        None => (SimState::NotStarted, &[]),
+    }
+}
+
+/// 設定の誤りの本文（docs/50 §4.4 A-10）——上部バーは行数を増やせないので、こちらで言う。
+fn config_errors(ui: &mut egui::Ui, problems: &[String]) {
+    for problem in problems {
+        ui.colored_label(
+            egui::Color32::from_rgb(220, 90, 90),
+            format!("構成エラー: {problem}"),
+        );
+    }
+}
+
+/// ミッションの達成条件と、いまの達成の具合。走らせる前は、求めている値と数字が無い理由を言う。
+///
+/// 文言は `observed` の純関数から取る（docs/30 §2.1）——ここで `format!` を書くと、
+/// シムを走らせないと文言を試せない。
+pub(crate) fn goals(ui: &mut egui::Ui, m: &Mission, sim: Option<&SimRes>) {
+    use crate::play::simulation::observed;
+    let clear = &m.clear;
+    let (state, problems) = observed_state(sim);
+    ui.label("達成条件");
+    config_errors(ui, problems);
+    if let Some(s) = sim.filter(|_| state.has_observations()) {
+        let sum = s.sim.summary();
+        let o = observed::Observed::of(&sum, s.last.as_ref());
+        meter(
+            ui,
+            observed::availability_line(&o, clear.availability_pct),
+            (sum.availability_pct / 100.0) as f32,
+            Some(sum.availability_pct >= clear.availability_pct),
+        );
+        meter(
+            ui,
+            observed::latency_line(&o, clear.p95_ms),
+            (sum.p95_ms / clear.p95_ms).min(1.0) as f32,
+            Some(sum.p95_ms <= clear.p95_ms),
+        );
+        meter(
+            ui,
+            observed::cost_line(sum.total_cost_usd, clear.budget_usd),
+            (sum.total_cost_usd / clear.budget_usd).min(1.0) as f32,
+            Some(sum.total_cost_usd <= clear.budget_usd),
+        );
+    } else {
+        // なぜ数字が無いかを言う——「走らせていない」と「設定の誤りで止まっている」を同じ言葉にしない
+        let why = state.why_not().unwrap_or("走らせていません");
+        for (label, need) in [
+            (
+                "可用性:",
+                format!("{:.1}%以上が必要", clear.availability_pct),
+            ),
+            ("p95:", format!("{:.0}ms 以下が必要", clear.p95_ms)),
+            ("料金:", format!("予算 ${:.2}", clear.budget_usd)),
+        ] {
+            meter(
+                ui,
+                observed::not_observed_line(label, &need, why),
+                0.0,
+                None,
+            );
+        }
+    }
+    for goal in crate::play::simulation::result::other_goals(clear) {
+        ui.weak(format!("・{goal}"));
+    }
+}
+
+/// ゲーム内時計・需要カーブ。返すのは「この時刻まで飛ばしてくれ」だけで、
 /// シムには書かない（実処理は `run::tick_sim`）。
-pub(crate) fn mission_head(
+pub(crate) fn clock(
     ui: &mut egui::Ui,
     m: &Mission,
     injected_rps: f64,
@@ -213,10 +296,6 @@ pub(crate) fn mission_head(
     scale: &sim_core::LoadScale,
     last: Option<&TickReport>,
 ) -> Option<u32> {
-    // RON の `title` と `brief` を出す（docs/50 §4.2 判断12）——id で分岐して文言を選ぶと、
-    // 足したミッションが黙って空になる
-    ui.heading(&m.title);
-    ui.label(&m.brief);
     // ゲーム内時計（実行中は大きく表示）
     if let Some(r) = last {
         let wall = m.start_min + r.t_min;
@@ -334,15 +413,11 @@ pub(crate) enum Picked {
 /// 絞り込みの欄の幅——欄・字「絞り込み」・解除のボタン（×）が左パネルの幅に収まる値
 const FILTER_WIDTH: f32 = 180.0;
 
-/// SERVICES——サービス一覧・観測値・請求の要約。
-#[allow(clippy::too_many_arguments)] // 同上
+/// SERVICES——サービス一覧。
 pub(crate) fn services(
     ui: &mut egui::Ui,
     m: &Mission,
-    city: &CityGraph,
     catalog: &Catalog,
-    sim: Option<&SimRes>,
-    is_sandbox: bool,
     filter: &mut String,
     armed_now: &Option<ServiceRef>,
 ) -> Picked {
@@ -400,138 +475,68 @@ pub(crate) fn services(
         Some(s) => ui.label(format!("選択中: {}", s.service)),
         None => ui.weak("未選択"),
     };
-    // 観測値を出してよいかは `SimState` の1本で決める（docs/30 §3.1）——`sim.is_some()` だと、
-    // 設定の誤りで tick を1回も回していないのに「可用性100%・p95 0ms」が緑で出る
-    let sim_state = sim
-        .as_ref()
-        .map(|s| s.state())
-        .unwrap_or(crate::play::simulation::run::SimState::NotStarted);
-    let problems: &[String] = sim
-        .as_ref()
-        .map(|s| s.config_problems.as_slice())
-        .unwrap_or(&[]);
-    // サンドボックスで走らせる前は節ごと出さない（docs/61 §6.0）——`sandbox.ron` の `clear` は
-    // 意味を持たない。構成エラーのときは出す（走らない理由を消さない。docs/50 §4.4 A-10）
-    let show_observed = !is_sandbox || sim_state.has_observations() || !problems.is_empty();
-    if show_observed {
-        ui.separator();
+    ui.separator();
+    armed
+}
 
-        // サンドボックスはクリア条件を出さず、観測値だけを並べる。説明はホバーに逃がさない
-        // （docs/62 §2.2。egui のツールチップは 0.5 秒待つ）。
-        // 見出しの字は番人2本の探索キー——旧い字をコメントに書き写すと、番人が拾って偽の合格になる
-        ui.label(if is_sandbox {
-            "実測値（達成条件なし）"
-        } else {
-            "達成条件"
-        });
-        if let Some(s) = sim.as_ref().filter(|_| sim_state.has_observations()) {
-            let sum = s.sim.summary();
-            let (avail, p95) = (sum.availability_pct, sum.p95_ms);
-            // 文言は `observed` の純関数から取る（docs/30 §2.1）——ここで `format!` を書くと、
-            // シムを走らせないと文言を試せない。数字の意味づけもあちらに1か所だけ置く
-            let o = crate::play::simulation::observed::Observed::of(&sum, s.last.as_ref());
-            if is_sandbox {
-                ui.label(crate::play::simulation::observed::availability_only(&o));
-            } else {
-                meter(
-                    ui,
-                    crate::play::simulation::observed::availability_line(
-                        &o,
-                        m.clear.availability_pct,
-                    ),
-                    (avail / 100.0) as f32,
-                    Some(avail >= m.clear.availability_pct),
-                );
-            }
-            // サンドボックスは達成条件を持たないのでメーターにしない（docs/50 §4.4 A-8）
-            if is_sandbox {
-                ui.label(crate::play::simulation::observed::latency_only(&o));
-            } else {
-                meter(
-                    ui,
-                    crate::play::simulation::observed::latency_line(&o, m.clear.p95_ms),
-                    (p95 / m.clear.p95_ms).min(1.0) as f32,
-                    Some(p95 <= m.clear.p95_ms),
-                );
-            }
-            // 滞留は0なら行ごと出さない
-            if let Some(line) = crate::play::simulation::observed::backlog_line(&o) {
-                ui.label(line);
-            }
-            // --- いま気になっている建物（docs/50 §4.2.4 判断11）---
-            //
-            // 実行中だけ・上位3件（利用者指定。全件を常設すると情報量が増える）。地域で絞らない
-            // （跨ぐ総覧が無いのがそもそもの困り方）。詳細は右パネルに残す
-            let busy = crate::play::simulation::observed::busiest(
-                s.last
-                    .as_ref()
-                    .map(|r| r.node_stats.as_slice())
-                    .unwrap_or(&[]),
-                &city.graph,
-                3,
-            );
-            if !busy.is_empty() {
-                ui.label("負荷の高い建物");
-                for (_, name, detail) in busy {
-                    ui.weak(format!("{name}  {detail}"));
-                }
-                ui.separator();
-            }
-            // 請求カーブ＋予算ライン＋着地予測（docs/05 §4）
-            let projected = billing::projected_total(&sum.cost_breakdown, s.sim.t_min(), m);
-            billing_curve(
-                ui,
-                &s.cost_history,
-                m.clear.budget_usd,
-                projected,
-                m.duration_min,
-                is_sandbox,
-            );
-        } else {
-            // なぜ出ないかを言う——「走らせていない」と「設定の誤りで止まっている」を同じ言葉にしない
-            let why = sim_state.why_not().unwrap_or("走らせていません");
-            // 何の誤りかを左でも言う（docs/50 §4.4 A-10）——上部バーは行数を増やせないので、本文はこちら
-            for problem in problems {
-                ui.colored_label(
-                    egui::Color32::from_rgb(220, 90, 90),
-                    format!("構成エラー: {problem}"),
-                );
-            }
-            // 未観測の文言も純関数から（docs/30 §3.1。0 や 100% を出さない形を1か所で守る）。
-            // サンドボックスでは出さない——達成条件が無く「〜が必要」は嘘になる
-            if !is_sandbox {
-                meter(
-                    ui,
-                    crate::play::simulation::observed::not_observed_line(
-                        "可用性:",
-                        &format!("{:.1}%以上が必要", m.clear.availability_pct),
-                        why,
-                    ),
-                    0.0,
-                    None,
-                );
-                meter(
-                    ui,
-                    crate::play::simulation::observed::not_observed_line(
-                        "p95:",
-                        &format!("{:.0}ms 以下が必要", m.clear.p95_ms),
-                        why,
-                    ),
-                    0.0,
-                    None,
-                );
-            }
-            if is_sandbox {
-                ui.weak("料金: 実行後に表示");
-            } else {
-                meter(
-                    ui,
-                    format!("料金: 予算 ${:.2}（{why}）", m.clear.budget_usd),
-                    0.0,
-                    None,
-                );
-            }
+/// 今回の予測結果——処理待ち・負荷の高い建物・料金の推移と内訳・変更回数。
+///
+/// 達成条件と照らす数字は [`goals`] が出す。サンドボックスには達成条件が無いので、可用性と応答時間も
+/// ここに並べる（メーターにしない・docs/50 §4.4 A-8）。
+pub(crate) fn observations(
+    ui: &mut egui::Ui,
+    m: &Mission,
+    city: &CityGraph,
+    catalog: &Catalog,
+    sim: Option<&SimRes>,
+    is_sandbox: bool,
+) {
+    use crate::play::simulation::observed;
+    let (sim_state, problems) = observed_state(sim);
+    if is_sandbox {
+        config_errors(ui, problems);
+    }
+    if let Some(s) = sim.filter(|_| sim_state.has_observations()) {
+        ui.label("今回の予測結果");
+        let sum = s.sim.summary();
+        let o = observed::Observed::of(&sum, s.last.as_ref());
+        if is_sandbox {
+            ui.label(observed::availability_only(&o));
+            ui.label(observed::latency_only(&o));
         }
+        // 滞留は0なら行ごと出さない
+        if let Some(line) = observed::backlog_line(&o) {
+            ui.label(line);
+        }
+        // --- いま気になっている建物（docs/50 §4.2.4 判断11）---
+        //
+        // 実行中だけ・上位3件（利用者指定。全件を常設すると情報量が増える）。地域で絞らない
+        // （跨ぐ総覧が無いのがそもそもの困り方）。詳細は右パネルに残す
+        let busy = observed::busiest(
+            s.last
+                .as_ref()
+                .map(|r| r.node_stats.as_slice())
+                .unwrap_or(&[]),
+            &city.graph,
+            3,
+        );
+        if !busy.is_empty() {
+            ui.label("負荷の高い建物");
+            for (_, name, detail) in busy {
+                ui.weak(format!("{name}  {detail}"));
+            }
+            ui.separator();
+        }
+        // 請求カーブ＋予算ライン＋着地予測（docs/05 §4）
+        let projected = billing::projected_total(&sum.cost_breakdown, s.sim.t_min(), m);
+        billing_curve(
+            ui,
+            &s.cost_history,
+            m.clear.budget_usd,
+            projected,
+            m.duration_min,
+            is_sandbox,
+        );
     }
     // 課金内訳（明細別・近似は ~ で明示）。docs/05 §4
     if let Some(s) = sim.as_ref().filter(|_| sim_state.has_observations()) {
@@ -551,5 +556,4 @@ pub(crate) fn services(
         )
     });
     ui.separator();
-    armed
 }

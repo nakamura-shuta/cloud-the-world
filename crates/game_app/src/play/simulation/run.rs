@@ -79,12 +79,15 @@ pub struct SimRes {
     pub sim: Simulation,
     pub last: Option<TickReport>,
     pub outcome: Option<Evaluation>,
+    /// 直前に走り終えた回。結果の窓が差を出す（比べてよい回かは `FinishedRun::comparable`）
+    pub previous: Option<super::result::FinishedRun>,
     pub fast: bool,
     /// 一時停止中（警報 or 手動）。停止中も部品追加は可能
     pub paused: bool,
     /// 初回トラブルの警報を発火済みか（1ミッションで1回だけ自動停止する）
     pub alarm_fired: bool,
-    /// 止まった理由の見出し（`None` なら止まっていない）。
+    /// 自動で止めた理由の見出し（`None` なら、止まっていないか、人が止めた）。
+    /// 再開で消す（[`SimRes::toggle_pause`]）——残すと、次に手で止めたときに前の理由が出る。
     ///
     /// 真偽値を複数持たない——優先順がここと画面の2か所に分かれてずれる。選ぶのは
     /// `alarm::headline` の1本で、順位は `CauseKind::rank()` が正本
@@ -182,6 +185,7 @@ impl SimRes {
             sim,
             last: None,
             outcome: None,
+            previous: None,
             fast,
             paused: false,
             alarm_fired: false,
@@ -196,6 +200,14 @@ impl SimRes {
             skip_to: None,
             skipped_this_frame: false,
             acc: 0.0,
+        }
+    }
+
+    /// 止める・再開する。キーとボタンが通る1本。
+    pub fn toggle_pause(&mut self) {
+        self.paused = !self.paused;
+        if !self.paused {
+            self.alarm_kind = None;
         }
     }
 
@@ -385,6 +397,7 @@ pub(crate) fn start_sim(
     curve: Res<crate::play::design::load::LoadCurve>,
     // 倍率が効く場を決めるのに要る（ミッションでは効かせない）
     source: Res<crate::play::PlaySource>,
+    last_run: Res<super::result::LastFinishedRun>,
 ) {
     // 演出のアキュムレータは走行の開始時に捨てる——端数・待ち行列・湧いた数を持ち越すと、
     // 次の走行の1枚目が前の走行の残りになる。終了時ではなく開始時に置くのは、
@@ -408,14 +421,27 @@ pub(crate) fn start_sim(
             scale: crate::play::design::load::effective(&curve, source.is_sandbox()),
         },
     );
-    commands.insert_resource(SimRes::new(
+    let mut sim = SimRes::new(
         plan.start(),
         // 実行の開始速度は設定に従う（実行中はTABで随時切替できる）
         settings.fast_by_default,
-    ));
+    );
+    sim.previous = last_run.0.clone();
+    commands.insert_resource(sim);
 }
 
-pub(crate) fn stop_sim(mut commands: Commands) {
+pub(crate) fn stop_sim(
+    mut commands: Commands,
+    sim: Option<Res<SimRes>>,
+    city: Option<Res<CityGraph>>,
+    mut last_run: ResMut<super::result::LastFinishedRun>,
+) {
+    // 次の回が差を出せるように残す。途中でやめた回は残さない（前に走り終えた回が残る）
+    if let (Some(sim), Some(city)) = (sim, city)
+        && let Some(run) = super::result::FinishedRun::of(&sim, city.change_count)
+    {
+        last_run.0 = Some(run);
+    }
     commands.remove_resource::<SimRes>();
 }
 

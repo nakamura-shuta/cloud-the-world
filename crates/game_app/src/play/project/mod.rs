@@ -582,7 +582,7 @@ pub enum RestoreError {
 impl std::fmt::Display for RestoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::AlreadyComplete => write!(f, "既定ネットワークは揃っています"),
+            Self::AlreadyComplete => write!(f, "不足しているネットワーク部品はありません"),
             Self::Conflict(why) => write!(f, "{why}"),
         }
     }
@@ -605,11 +605,11 @@ pub enum RemoveResourceError {
 impl std::fmt::Display for RemoveResourceError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoDocument => write!(f, "正本がありません"),
-            Self::Gone(id) => write!(f, "{id} が正本にありません"),
+            Self::NoDocument => write!(f, "設計図がありません"),
+            Self::Gone(id) => write!(f, "{id} が設計図にありません"),
             Self::IsEnclosure(id) => write!(
                 f,
-                "{id} は VPC / Subnet なので、ここからは消せません（既定ネットワークは「復元」で戻します）"
+                "{id} は VPC / Subnet なので、ここからは消せません（足りないものは「不足しているネットワーク部品を追加」で戻せます）"
             ),
             Self::BoundToNode { id, .. } => {
                 write!(f, "{id} は盤面の建物です。建物を撤去してください")
@@ -633,9 +633,9 @@ pub enum MultiSubnetMoveError {
 impl std::fmt::Display for MultiSubnetMoveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::NoDocument => write!(f, "正本がありません"),
+            Self::NoDocument => write!(f, "設計図がありません"),
             Self::NoSubnet => write!(f, "Subnet を1つ以上選んでください"),
-            Self::Gone(id) => write!(f, "{id} が正本にありません"),
+            Self::Gone(id) => write!(f, "{id} が設計図にありません"),
             Self::NotNested => write!(f, "この種類は入れ子で Subnet を持ちません"),
             Self::UnknownVpc => write!(f, "選んだ Subnet の VPC を辿れません"),
             Self::SubnetsSpanVpcs => write!(f, "違う VPC の Subnet は混ぜられません"),
@@ -1326,7 +1326,7 @@ mod multi_subnet_move_tests {
             .unwrap_err()
             .to_string();
         assert!(
-            enclosure.contains("復元"),
+            enclosure.contains("「不足しているネットワーク部品を追加」で戻せます"),
             "⚠️ **囲いの断り文に、戻す道が出ていない**: {enclosure}"
         );
         let bound = apply_remove_resource(&mut iac, &id("Db1"))

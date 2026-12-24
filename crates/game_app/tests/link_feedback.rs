@@ -7,7 +7,7 @@
 use game_app::play::input::wiring::LinkAction;
 
 /// 正本側の一覧を使う——書き写すと、変種が増えたとき抜ける（`CrossVpc` が抜けていた）。
-const ALL: [LinkAction; 8] = LinkAction::ALL;
+const ALL: [LinkAction; 9] = LinkAction::ALL;
 
 #[test]
 fn every_verdict_has_its_own_words() {
@@ -182,7 +182,7 @@ fn every_verdict_says_what_happens_when_you_let_go() {
         .filter(|a| a.on_drop() == DropResult::Silent)
         .collect();
     assert_eq!(silent, [LinkAction::AlreadyLinked], "{silent:?}");
-    // 理由を残すのは断る5腕ちょうど
+    // 理由を残すのは断る6腕ちょうど
     let says: Vec<LinkAction> = ALL
         .into_iter()
         .filter(|a| a.on_drop() == DropResult::Say)
@@ -194,6 +194,7 @@ fn every_verdict_says_what_happens_when_you_let_go() {
             LinkAction::CrossVpc,
             LinkAction::Cycle,
             LinkAction::WrongWay,
+            LinkAction::WrongWayBlocked,
             LinkAction::Invalid,
         ],
         "{says:?}"

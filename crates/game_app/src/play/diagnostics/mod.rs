@@ -34,13 +34,35 @@ pub enum Severity {
     Info,
 }
 
-impl Severity {
-    /// 見出しの件数に添える名前（docs/24 §6 規則2 の例 `止まる 1 ・ シムと相違 12`）。
-    fn label(self) -> &'static str {
+/// 何に関わる診断か（見出しに出す分類）。重さ（[`Severity`]）とは別——「止まる」だけでは、
+/// 実行・書き出し・達成のどれが止まるのか分からない（2026-12-24 UI チェック 10）。
+///
+/// 宣言順がそのまま見出しの並び順。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Bearing {
+    /// 実行できない
+    Run,
+    /// ファイルに書き出せない
+    Export,
+    /// この依頼の達成条件を満たせない
+    Goal,
+    /// 予測の数字が設計図のとおりにならない
+    Forecast,
+    /// ゲームの中では困らないが、書き出して AWS で使うときに効く
+    Aws,
+    /// どれも妨げない
+    Note,
+}
+
+impl Bearing {
+    pub fn label(self) -> &'static str {
         match self {
-            Severity::Blocking => "止まる",
-            Severity::Affects => "予測と相違",
-            Severity::Info => "知っておく",
+            Bearing::Run => "実行できません",
+            Bearing::Export => "書き出せません",
+            Bearing::Goal => "達成条件を満たせません",
+            Bearing::Forecast => "予測への影響",
+            Bearing::Aws => "AWS で使うときの注意",
+            Bearing::Note => "参考",
         }
     }
 }
@@ -179,7 +201,7 @@ pub enum DiagnosticCode {
     /// `Info`——実物では正しく配信されるので誤りではないが、線が1本も出ないので、黙っていると
     /// 「取り込みが壊れている」と読まれる。`RuleDisabled` と同じく、正当な設定を警告の色で出さない。
     TopicDeliversOffBoard,
-    /// public access: OPEN。正当な構成でエラーではない（判定: `inspector::public_access`）
+    /// S3 の公開ブロック設定に無効な項目がある。正当な構成でエラーではない（判定: `inspector::public_access`）
     PublicAccessOpen,
     /// モデルを呼んでいるのにトークン量が 0（器: `Node::tokens`・docs/60 §3.1）。
     ///
@@ -243,6 +265,42 @@ impl DiagnosticCode {
             // 有効だが対象外の経路（docs/68 §2 ⑦）——誤りではない
             | DiagnosticCode::AlarmPathOutOfScope
             | DiagnosticCode::PublicAccessOpen => Severity::Info,
+        }
+    }
+
+    /// 何に関わるか（見出しの分類）。
+    ///
+    /// `_ =>` で畳まない——code を足した人が決めないまま、無難な見出しへ倒れるのを止める。
+    #[deny(clippy::wildcard_enum_match_arm)]
+    pub fn bearing(self) -> Bearing {
+        match self {
+            DiagnosticCode::ReservationOverAccount => Bearing::Run,
+            DiagnosticCode::ExportBlockedBySecrets | DiagnosticCode::ExportBlockedByOmitted => {
+                Bearing::Export
+            }
+            DiagnosticCode::DbPathMissing => Bearing::Goal,
+            DiagnosticCode::SimOverrideRejected
+            | DiagnosticCode::VariantUndecidable
+            | DiagnosticCode::ReservedNotProjected
+            | DiagnosticCode::ProvisionedNotProjected
+            | DiagnosticCode::TimeoutNotProjected
+            | DiagnosticCode::EphemeralStorageNotProjected
+            | DiagnosticCode::UnitRangeNotProjected
+            | DiagnosticCode::NotConnected
+            | DiagnosticCode::JobTargetMissing
+            | DiagnosticCode::ModelChargesNothing
+            | DiagnosticCode::VpcUnresolved
+            | DiagnosticCode::RuleDoesNotDeliver
+            | DiagnosticCode::TopicDoesNotDeliver
+            | DiagnosticCode::AlarmNotDelivered => Bearing::Forecast,
+            DiagnosticCode::ActivationBlocked
+            | DiagnosticCode::MissingRequired
+            | DiagnosticCode::DbSubnetGroupDefaulted
+            | DiagnosticCode::OrphanGroup => Bearing::Aws,
+            DiagnosticCode::RuleDisabled
+            | DiagnosticCode::TopicDeliversOffBoard
+            | DiagnosticCode::AlarmPathOutOfScope
+            | DiagnosticCode::PublicAccessOpen => Bearing::Note,
         }
     }
 
@@ -380,13 +438,13 @@ fn from_board(board: BoardFacts<'_>, out: &mut Vec<Diagnostic>) {
 }
 
 /// 「未接続」とは書かない——繋がってはいる（LB からは来ている）。足りないのは向こう側だと読めること。
-const DB_PATH_MISSING_LINE: &str = "この依頼は DB を経由する処理を求めている: この建物から Database へ到達する経路が無い\
-     （処理は成功するが達成条件を満たさない）";
+const DB_PATH_MISSING_LINE: &str = "この建物から DB まで線がつながっていません。\
+     処理は成功しますが、DB を通す依頼なので達成条件は満たせません";
 
 /// 「0 が間違い」とは書かない（入力だけの構成が在りうる・docs/60 §3.1）。書くのは
 /// 「そのぶん料金が出ない」という事実と、どこで直すかだけ。
-const MODEL_CHARGES_NOTHING_LINE: &str = "1回あたりのトークン量が入力・出力とも 0: \
-     呼び出しは起きるが料金が1円も出ない（右パネルの「1回あたりのトークン量」で決める）";
+const MODEL_CHARGES_NOTHING_LINE: &str = "1回あたりのトークン量が、入力・出力とも 0 です。\
+     呼び出しても予測料金は $0 です（右パネルの「1回あたりのトークン量」で決めます）";
 
 /// 思ったとおりに配らない規則 → 診断（docs/56 §6）。
 ///
@@ -626,28 +684,27 @@ fn from_defaulted_groups(state: &IaCState, out: &mut Vec<Diagnostic>) {
     );
 }
 
-/// 公開されうるバケット → 診断（docs/24 のコード表・docs/62 §2.3）。
+/// 公開ブロック設定に無効な項目があるバケット → 診断（docs/24 のコード表・docs/62 §2.3）。
 ///
 /// `Info`——公開したいバケットは正当な構成（静的サイト・配布物）なので、「直せ」と読める
 /// 文言にしない。知らずに開いている場合だけを助ける。
 ///
 /// 判定は [`crate::play::ui::inspector::public_access`] の1本——4値の読み方をここで書き直すと
-/// 右パネルと食い違う。4値が揃っていなければ何も言わない（`Unknown`）——一部だけで判断すると、
-/// 設定していない項目を「ブロックしている」と誤って断じる。
+/// 右パネルと食い違う。無効だと言い切れる項目が無ければ何も言わない。
 fn from_public_access(state: &IaCState, out: &mut Vec<Diagnostic>) {
     for (logical_id, res) in state.resources().iter() {
         if res.cfn_type != "AWS::S3::Bucket" {
             continue;
         }
         if crate::play::ui::inspector::public_access(res.properties.as_ref())
-            != crate::play::ui::inspector::PublicAccess::Open
+            != crate::play::ui::inspector::PublicAccess::SomeOff
         {
             continue;
         }
         out.push(Diagnostic {
             code: DiagnosticCode::PublicAccessOpen,
             message: format!(
-                "{logical_id} は外から見えうる設定です（4値のどれかが false）。意図した公開ならそのままで構いません"
+                "{logical_id} の公開ブロック設定は、一部または全部が無効です。意図した設定ならそのままで構いません"
             ),
             // 建物が在ればその建物、無ければ正本のリソース
             scope: match state.bindings.owner_of(logical_id) {
@@ -679,11 +736,11 @@ fn from_export(state: &IaCState, out: &mut Vec<Diagnostic>) {
     let (code, hint) = match block {
         ExportBlock::Omitted(_) => (
             DiagnosticCode::ExportBlockedByOmitted,
-            "元のテンプレートを取り込み直すと戻ります",
+            "「ファイル」の「元テンプレートを読み直す」で復元を試せます",
         ),
         ExportBlock::Secrets(_) => (
             DiagnosticCode::ExportBlockedBySecrets,
-            "取り込みの時点で捨てているので、読み直しても戻りません",
+            "このゲームでは復元できません",
         ),
     };
     out.push(Diagnostic {
@@ -924,17 +981,51 @@ pub fn for_node(all: &[Diagnostic], node: NodeId) -> Vec<&Diagnostic> {
         .collect()
 }
 
+/// 左パネルの出し場所で分けた要約（2026-12-24 UI チェック 6）。
+///
+/// ゲームの中で進むのに要らないことが先頭に在ると、先に解く必要があるように読める。
+/// 書き出しに関する2つは、書き出しの入口のそばへ出す。
+#[derive(Debug, Default, PartialEq)]
+pub struct Split<'a> {
+    /// 先頭の枠（[`frame`]）——実行・達成・予測に関わるもの
+    pub board: Vec<&'a Diagnostic>,
+    /// 書き出しを止めている理由。[`export_line`] のすぐ下に、畳まずに出す
+    pub export: Vec<&'a Diagnostic>,
+    /// AWS で使うときの注意（[`aws_notes`]）
+    pub aws: Vec<&'a Diagnostic>,
+}
+
+/// [`summary`] を出し場所で分ける。どれも捨てない。
+pub fn split_summary(all: &[Diagnostic]) -> Split<'_> {
+    let mut out = Split::default();
+    for d in summary(all) {
+        match d.code.bearing() {
+            Bearing::Export => out.export.push(d),
+            Bearing::Aws => out.aws.push(d),
+            Bearing::Run | Bearing::Goal | Bearing::Forecast | Bearing::Note => out.board.push(d),
+        }
+    }
+    out
+}
+
 /// 枠の見出し（docs/24 §6 規則2）。件数は常時見える——中身が枠内でスクロールしても、
-/// 何件在るかは見出しが言う。0件の段は出さない（「止まる 0」を毎回出すと、本当に止まったときに埋もれる）。
+/// 何件在るかは見出しが言う。0件の段は出さない（毎回出すと、本当に止まったときに埋もれる）。
 pub fn heading(items: &[&Diagnostic]) -> String {
-    [Severity::Blocking, Severity::Affects, Severity::Info]
-        .into_iter()
-        .filter_map(|s| {
-            let n = items.iter().filter(|d| d.severity() == s).count();
-            (n > 0).then(|| format!("{} {n}", s.label()))
-        })
-        .collect::<Vec<_>>()
-        .join(" ・ ")
+    [
+        Bearing::Run,
+        Bearing::Export,
+        Bearing::Goal,
+        Bearing::Forecast,
+        Bearing::Aws,
+        Bearing::Note,
+    ]
+    .into_iter()
+    .filter_map(|b| {
+        let n = items.iter().filter(|d| d.code.bearing() == b).count();
+        (n > 0).then(|| format!("{} {n}件", b.label()))
+    })
+    .collect::<Vec<_>>()
+    .join(" ・ ")
 }
 
 /// いま書き出せるか（[docs/14 の 14b ⓒ](../../../../../docs/14-feature-backlog.md)）。
@@ -986,7 +1077,7 @@ pub fn blocks_export(code: DiagnosticCode) -> bool {
 pub fn export_line(all: &[Diagnostic]) -> String {
     let n = all.iter().filter(|d| blocks_export(d.code)).count();
     if n == 0 {
-        "書き出せます".to_string()
+        "ファイルに書き出せます".to_string()
     } else {
         format!("書き出せません（{n} 件）")
     }
@@ -1027,9 +1118,44 @@ pub fn frame(
     if items.is_empty() {
         return RowAction::None;
     }
-    let mut open = RowAction::None;
     // 見出しはスクロールの外（規則2）。中へ入れると、流れた瞬間に件数が消える
     ui.strong(heading(items));
+    let open = rows(ui, id_salt, items, can_go);
+    ui.separator();
+    open
+}
+
+/// 書き出しを止めている理由（[`export_line`] のすぐ下）。件数は [`export_line`] が言うので見出しは付けない。
+pub fn export_reasons(ui: &mut egui::Ui, items: &[&Diagnostic]) -> RowAction {
+    if items.is_empty() {
+        return RowAction::None;
+    }
+    rows(ui, "diag_export", items, true)
+}
+
+/// AWS で使うときの注意（左パネルの下端・書き出しのそば）。件数の見出しは常に見える。
+///
+/// 中身を畳めるのはここだけ——実行・達成・書き出しを妨げるものは [`frame`] に残り、畳まない。
+pub fn aws_notes(
+    ui: &mut egui::Ui,
+    items: &[&Diagnostic],
+    // 最初から開いておくか（サンドボックスは実物の設計が目的なので開く）
+    open_at_first: bool,
+) -> RowAction {
+    if items.is_empty() {
+        return RowAction::None;
+    }
+    egui::CollapsingHeader::new(heading(items))
+        .id_salt("diag_aws")
+        .default_open(open_at_first)
+        .show(ui, |ui| rows(ui, "diag_aws_rows", items, true))
+        .body_returned
+        .unwrap_or(RowAction::None)
+}
+
+/// 診断の行と、その下のボタン。
+fn rows(ui: &mut egui::Ui, id_salt: &str, items: &[&Diagnostic], can_go: bool) -> RowAction {
+    let mut open = RowAction::None;
     egui::ScrollArea::vertical()
         .id_salt(id_salt)
         .max_height(FRAME_MAX_HEIGHT)
@@ -1041,7 +1167,7 @@ pub fn frame(
                 // 文が折り返してボタンがパネルの外へ押し出される
                 if let Some(id) = override_entry(d)
                     && ui
-                        .small_button(format!("{} の SIMULATION 上書き…", id.as_str()))
+                        .small_button(format!("{} の予測に使うタイプを選ぶ…", id.as_str()))
                         .clicked()
                 {
                     open = RowAction::OpenOverride(id.clone());
@@ -1063,7 +1189,6 @@ pub fn frame(
                 }
             }
         });
-    ui.separator();
     open
 }
 
@@ -1080,10 +1205,10 @@ mod export_line_tests {
         }
     }
 
-    /// 何も無ければ「書き出せます」。
+    /// 何も無ければ「ファイルに書き出せます」。
     #[test]
     fn nothing_in_the_way_says_you_can_export() {
-        assert_eq!(export_line(&[]), "書き出せます");
+        assert_eq!(export_line(&[]), "ファイルに書き出せます");
     }
 
     /// `Blocking` の件数では嘘になる（14b ⓒ の要点）。`ReservationOverAccount` は走行を止めるだけで、
@@ -1093,7 +1218,7 @@ mod export_line_tests {
         let all = [d(DiagnosticCode::ReservationOverAccount)];
         assert_eq!(
             export_line(&all),
-            "書き出せます",
+            "ファイルに書き出せます",
             "⚠️ **走行を止める診断を、書き出しを止めるものとして数えている**"
         );
     }

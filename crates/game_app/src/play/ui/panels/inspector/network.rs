@@ -27,7 +27,7 @@ pub(crate) fn detail_network(
         .id_salt("sec_network")
         .show(ui, |ui| {
             if inc == 0 && out == 0 {
-                ui.weak("未接続（課金のみ）");
+                ui.weak("線につながっていません");
             }
             // SG はここに出さない（docs/34 段3）——付いている SG は建物自身の設定なので
             // SECURITY 節が持つ。混ぜると「同じ VPC に在るだけ」と区別が付かない

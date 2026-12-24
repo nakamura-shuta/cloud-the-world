@@ -41,19 +41,63 @@ impl CauseKind {
         }
     }
 
+    /// なぜ止めたか。止めた時点の話なので過去形で言う——直した後もこの行は残る。
+    pub fn stopped_by(self) -> &'static str {
+        match self {
+            CauseKind::GateClosed => "閉じている門（赤いバー）で、通信が止まりました",
+            CauseKind::ConcurrencyThrottled => {
+                "Lambda の同時に実行できる数が上限に達し、呼び出しが断られました"
+            }
+            // 短くなって成功することは無いと言い切る（docs/22 §4.1）
+            CauseKind::TimedOut => "制限時間（Timeout）を超えた呼び出しが、失敗しました",
+            CauseKind::Overloaded => "処理が追いつかない建物が出ました",
+            CauseKind::QueuePiling => "キューに、処理待ちの仕事がたまりました",
+        }
+    }
+
     /// この種別に対して人がすること。
+    ///
+    /// 「プロパティ」は設計中しか編集できない——止めたまま直せるように書くと、押せない欄を探させる。
+    /// 過負荷は依頼で許されている操作が違うので、画面では [`remedy`] を通す。
     pub fn advice(self) -> &'static str {
         match self {
-            CauseKind::GateClosed => "建物を選んで門を開ける",
+            CauseKind::GateClosed => "建物を選び、「セキュリティ」で門を開けます",
             CauseKind::ConcurrencyThrottled => {
-                "予約を増やす／メモリを上げて処理時間を短くする／関数を分ける"
+                "設計に戻り、「プロパティ」で直します: 予約を増やす／メモリを上げて処理時間を短くする／関数を分ける"
             }
             CauseKind::TimedOut => {
-                "Timeout を伸ばす／処理を分ける／メモリを上げて実行時間を短くする"
+                "設計に戻り、「プロパティ」で直します: Timeout を伸ばす／メモリを上げて処理時間を短くする／処理を分ける"
             }
-            CauseKind::Overloaded => "タイプを上げるか、同じ役割をもう1つ置く",
-            CauseKind::QueuePiling => "処理する側（Lambda等）を足してキューにつなぐ",
+            CauseKind::Overloaded => "タイプを上げるか、同じ役割の建物を追加します",
+            // 自動配線は無い（docs/47）ので「置けば繋がる」と言わない
+            CauseKind::QueuePiling => {
+                "処理する側（Lambda など）を追加し、キューから線を引いてつなぎます"
+            }
         }
+    }
+}
+
+/// この依頼でできる直し方（純関数）。窓の本文と、原因の行のホバーが同じ1本を読む。
+///
+/// 過負荷だけは依頼によって変わる——置けない建物を「足して」と言うと、一覧に無いものを探させる。
+pub fn remedy(
+    kind: CauseKind,
+    service: &str,
+    mission: &sim_core::Mission,
+    catalog: &sim_core::Catalog,
+) -> String {
+    if kind != CauseKind::Overloaded {
+        return kind.advice().to_string();
+    }
+    let name = catalog
+        .service(service)
+        .map_or(service, |def| def.name.as_str());
+    if mission.can_place(service) {
+        format!("左の一覧から {name} を追加し、前後の建物と線でつなぎます")
+    } else if mission.can_tune(service) {
+        format!("{name} を選び、「予測に使うタイプ」で処理能力の高いタイプに変えます")
+    } else {
+        format!("この依頼では {name} を変えられません。前後の建物で、届く量を減らせないか見ます")
     }
 }
 
@@ -191,7 +235,14 @@ pub fn causes(
         // 鳴っているかの判断は `kinds_of` の1本。ここが決めるのは「どう言うか」だけ
         for kind in kinds_of(stat) {
             let detail = match kind {
-                CauseKind::GateClosed => "門が閉じています".to_string(),
+                // 止まった後に開けた門を「閉じています」と言わない——観測は止まった時点のもの
+                CauseKind::GateClosed => {
+                    if graph.node(stat.id).is_some_and(|n| n.gate_open) {
+                        "門が閉じていました（いまは開いています）".to_string()
+                    } else {
+                        "門が閉じています".to_string()
+                    }
+                }
                 // 枠で弾かれた理由の文言はインスペクタと同じ1本（`inspector::concurrency_detail`）——
                 // 「この関数の値」と「リージョンの共有資源」の分け方を2か所に書くと食い違う
                 CauseKind::ConcurrencyThrottled => crate::play::ui::inspector::concurrency_detail(
@@ -200,13 +251,13 @@ pub fn causes(
                     stat.in_flight,
                     regions,
                 ),
-                CauseKind::TimedOut => format!("{:.0} rps がタイムアウト", stat.timed_out_rps),
+                CauseKind::TimedOut => format!("{:.0}件/秒 がタイムアウト", stat.timed_out_rps),
                 // 割合で出す（「過負荷」だけだと、あと少しなのか倍要るのか分からない）。桁の規則は
                 // 右パネルと同じ1本（docs/50 §4.2 判断3）——別々に書くと警報が `1%`、右パネルが `0.8%` になる
                 CauseKind::Overloaded => {
                     crate::play::ui::inspector::utilization(stat.utilization).text
                 }
-                CauseKind::QueuePiling => format!("滞留 {:.0}", stat.queue_len),
+                CauseKind::QueuePiling => format!("処理待ち {:.0}件", stat.queue_len),
             };
             out.push(Cause {
                 node: stat.id,

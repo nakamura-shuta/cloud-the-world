@@ -182,10 +182,10 @@ impl std::fmt::Display for CaptureError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             CaptureError::BindingToMissingNode { node } => {
-                write!(f, "対応表が盤面に居ないノード（{}）を指しています", node.0)
+                write!(f, "対応表が、盤面に無い建物（{}番）を指しています", node.0)
             }
             CaptureError::NotIntegral { problems } => {
-                write!(f, "対応表と正本がずれています（{}件）", problems.len())
+                write!(f, "対応表と設計図がずれています（{}件）", problems.len())
             }
             CaptureError::NodeWithoutPosition { node } => write!(
                 f,
@@ -260,7 +260,7 @@ impl std::fmt::Display for RestoreError {
                 )
             }
             RestoreError::NodeIndexOutOfRange { at, index } => {
-                write!(f, "{at} が居ないノード（{index}番）を指しています")
+                write!(f, "{at} が、盤面に無い建物（{index}番）を指しています")
             }
             RestoreError::BadTokenUsage {
                 node,
@@ -288,7 +288,7 @@ impl std::fmt::Display for RestoreError {
                 write!(f, "{from}番→{to}番の線が壊れています: {why}")
             }
             RestoreError::NotIntegral { problems } => {
-                write!(f, "対応表と正本がずれています（{}件）", problems.len())
+                write!(f, "対応表と設計図がずれています（{}件）", problems.len())
             }
         }
     }

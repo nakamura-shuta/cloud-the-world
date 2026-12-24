@@ -152,7 +152,7 @@ impl SimVariantNow {
             SimVariantNow::Properties(props) => format!("想定では {props} として動かしています"),
             SimVariantNow::NoBuilding => "盤面には出ていません".to_string(),
             SimVariantNow::Unnameable => {
-                "いま何として動かしているかを、正本の言葉で言えません".to_string()
+                "いま何として動かしているかを、設計図の言葉で言えません".to_string()
             }
         }
     }
@@ -167,7 +167,7 @@ impl UnresolvedReason {
             }
             UnresolvedReason::NotANumber { raw } => format!("数ではない（{raw}）"),
             UnresolvedReason::NotACount { raw } => {
-                format!("並行実行数にできない値（{raw}）——負・小数・範囲外は丸めない")
+                format!("使えない値（{raw}）です。負の数・小数・範囲外の値は、近い値に丸めません")
             }
             UnresolvedReason::MissingRequired { key } => {
                 format!("必須の {key} が無いので値が決まらない")
@@ -1166,7 +1166,7 @@ impl DerivedUnits {
     /// 由来を1つの札に潰さない——範囲・開始台数・方式は別の事実である。
     pub fn range_line(&self) -> String {
         let origin = match self.range {
-            UnitsSource::Source => "正本",
+            UnitsSource::Source => "設計図",
             UnitsSource::CatalogDefault(_) => "カタログ既定",
         };
         // `～` は全角チルダ U+FF5E——波ダッシュ `〜` U+301C は同梱フォントにも egui の
@@ -1181,7 +1181,7 @@ impl DerivedUnits {
     pub fn start_line(&self) -> String {
         use iac_core::elastic::{DesiredUnusable, StartReason};
         let why = match &self.start.why {
-            StartReason::FromSource => "正本の DesiredCapacity".to_string(),
+            StartReason::FromSource => "設計図の DesiredCapacity".to_string(),
             StartReason::NoDesired => "範囲の下限（DesiredCapacity は未指定）".to_string(),
             StartReason::MinBecause(DesiredUnusable::OutOfRange { declared, .. }) => {
                 format!("範囲の下限（DesiredCapacity {declared} は範囲の外）")

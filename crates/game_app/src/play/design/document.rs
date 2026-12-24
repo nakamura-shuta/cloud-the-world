@@ -76,7 +76,7 @@ impl IaCState {
             // ゲーム内で置いた正本は必須が未設定なのが設計どおり（docs/20 §1.2）
             source: self.document.as_ref().map(|d| &d.source),
             // S3の公開状態はこのバケットの実値から導く（docs/18 §5.6）。
-            // 渡さないと `PublicAccess::Unknown` のままになる
+            // 渡さないと `PublicAccess::NotSet` のままになる
             bucket: bound
                 .iter()
                 .filter_map(|logical| props.get(logical))

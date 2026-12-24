@@ -507,6 +507,53 @@ fn the_entrance_definition_is_one_function() {
     assert_eq!(tick(mission(0.0), g).injected_rps, 30.0);
 }
 
+/// シナリオの需要がどこへ入るかの答えは、実際に負荷が掛かる建物と同じ（docs/61 §3.4）。
+///
+/// 画面はこの答えで「入口」の印を出す——配り方とずれると、何も来ない建物を入口と言う。
+#[test]
+fn the_demand_enters_exactly_where_the_definition_says() {
+    let boards: [(&str, Vec<ServiceRef>); 7] = [
+        ("LB 1つ", vec![alb(), ec2()]),
+        ("LB 2つ", vec![alb(), alb()]),
+        ("CDN が在れば LB には直に来ない", vec![alb(), cloudfront()]),
+        ("CDN 2つ", vec![cloudfront(), alb(), cloudfront()]),
+        (
+            "アプリ層のキャッシュは入口にならない",
+            vec![ServiceRef::new("inapp-cache", "basic"), alb()],
+        ),
+        ("S3 だけ", vec![s3()]),
+        ("計算と DB だけ", vec![ec2(), rds()]),
+    ];
+    for (what, services) in boards {
+        let mut g = Graph::new();
+        for s in services {
+            g.add_node(s);
+        }
+        let catalog = catalog_with_in_app_cache();
+        let says = sim_core::demand_entrances(&g, &catalog);
+        let r = Simulation::new(mission(100.0), catalog, g).tick();
+        // 辺が無いので、負荷が掛かるのは外から直に来た建物だけ
+        let loaded: Vec<NodeId> = r
+            .node_stats
+            .iter()
+            .filter(|s| s.utilization > 0.0)
+            .map(|s| s.id)
+            .collect();
+        assert_eq!(says, loaded, "{what}: 答えと、負荷が掛かった建物が違う");
+    }
+}
+
+/// CDN の後ろの LB は、流れて来ても入口ではない——外から直に来るのは CDN だけ
+#[test]
+fn a_load_balancer_behind_a_cdn_is_not_where_the_demand_enters() {
+    let mut g = Graph::new();
+    let (cdn, lb) = (g.add_node(cloudfront()), g.add_node(alb()));
+    assert!(g.connect(cdn, lb), "前提: つながる");
+    assert_eq!(sim_core::demand_entrances(&g, &catalog()), [cdn]);
+    let r = tick(mission(100.0), g);
+    assert!(util_of(&r, lb) > 0.0, "前提: LB にも流れている");
+}
+
 /// 受けられるかの表はシムが持つ（docs/25 §4）。
 ///
 /// サービス単位で持つ（docs/46 §10）——`Role::Cache` には CloudFront（外から叩ける）と
@@ -1737,5 +1784,47 @@ fn the_structural_reading_and_the_measured_amount_agree() {
                 }
             }
         }
+    }
+}
+
+/// 入口ごとに、倍率を掛けた後の量と、そのときの上限を返す（2026-12-24 UI チェック 24）。
+///
+/// 画面が設定値（掛ける前）と利用率（掛けた後）を並べると、「余力 75%」と「負荷 125%」が
+/// 同じ建物に出る。比べる2つは同じ tick の計算から取る。
+#[test]
+fn the_report_tells_what_each_entrance_took_and_its_limit() {
+    let mut g = Graph::new();
+    let store = g.add_node(s3());
+    let quiet = g.add_node(s3());
+    g.set_traffic(store, traffic(200.0));
+    let run = |factor: f64| {
+        let inputs = sim_core::sim::SimInputs {
+            scale: sim_core::LoadScale::new(vec![(0, factor)]).unwrap(),
+            ..Default::default()
+        };
+        sim_core::SimulationPlan::new(mission(0.0), catalog(), g.clone(), inputs)
+            .start()
+            .tick()
+    };
+    for factor in [1.0, 5.0] {
+        let r = run(factor);
+        assert_eq!(r.load_factor, factor);
+        assert_eq!(
+            r.entry_flows.len(),
+            1,
+            "入口でない建物（{quiet:?}）は載せない"
+        );
+        let e = r.entry_flows[0];
+        assert_eq!(
+            (e.node, e.rps),
+            (store, 200.0 * factor),
+            "倍率を掛けた後の量"
+        );
+        let load = r.node_stats.iter().find(|s| s.id == store).unwrap();
+        assert_eq!(
+            (e.rps / e.limit_rps).to_bits(),
+            load.utilization.to_bits(),
+            "この建物の負荷は入口だけから来るので、量÷上限と一致する"
+        );
     }
 }

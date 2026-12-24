@@ -142,13 +142,10 @@ fn the_public_access_of_a_bucket_comes_from_the_real_values() {
         .expect("置かれている");
     let view = state.view_for(node);
     assert!(view.bucket.is_some(), "バケットの実値を見つけていない");
-    assert_eq!(
-        inspector::public_access(view.bucket),
-        PublicAccess::FullyBlocked
-    );
+    assert_eq!(inspector::public_access(view.bucket), PublicAccess::AllOn);
 
-    // 値が無ければ「分からない」——開いているとは言わない
-    assert_eq!(inspector::public_access(None), PublicAccess::Unknown);
+    // 値が無ければ、開いているとも塞いでいるとも言わない
+    assert_eq!(inspector::public_access(None), PublicAccess::NotSet);
 }
 
 #[test]

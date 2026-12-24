@@ -8,7 +8,7 @@
 use super::hud_frame::Hud;
 use bevy::prelude::*;
 use bevy_egui::egui;
-use game_app::play::design::city::{CityGraph, cell_to_world};
+use game_app::play::design::city::CityGraph;
 use game_app::play::input::camera_pan::FocusRequest;
 use game_app::play::placement::SelectedNode;
 use game_app::play::rendering::board_view::{BoardProjection, BoardView};
@@ -21,14 +21,14 @@ const LEFT_EDGE: f32 = 320.0;
 /// 右のインスペクタの左端より右（1600 幅の画面）
 const RIGHT_SIDE: f32 = 1150.0;
 /// 盤面の事実から出る「DB へ届かない」診断の文言の一部
-const DB_PATH_MISSING: &str = "Database へ到達する経路が無い";
+const DB_PATH_MISSING: &str = "この建物から DB まで線がつながっていません";
 const GO: &str = "この建物へ行く";
 
 fn selected(hud: &Hud) -> Option<NodeId> {
     hud.world().resource::<SelectedNode>().0
 }
 
-fn focus(hud: &Hud) -> Option<Vec2> {
+fn focus(hud: &Hud) -> Option<NodeId> {
     hud.world().resource::<FocusRequest>().0
 }
 
@@ -50,12 +50,6 @@ fn press_and_release(hud: &mut Hud, at: egui::Pos2) {
     };
     hud.frame(vec![egui::Event::PointerMoved(at), press(true)]);
     hud.frame(vec![press(false)]);
-}
-
-/// `node` の盤面上のマスへ寄せた位置（検索で飛んだときと同じ）
-fn focus_of(hud: &Hud, node: NodeId) -> Vec2 {
-    let city = hud.world().resource::<CityGraph>();
-    cell_to_world(*city.pos.get(&node).expect("盤面にマスがある"))
 }
 
 // =============================================================================
@@ -155,7 +149,7 @@ fn the_diagnostic_row_goes_to_the_building_but_not_from_the_inspector() {
     assert_eq!(selected(&hud), Some(worker), "押しても建物を選ばない");
     assert_eq!(
         focus(&hud),
-        Some(focus_of(&hud, worker)),
+        Some(worker),
         "押したフレームのうちにカメラを寄せていない"
     );
 
@@ -202,7 +196,7 @@ fn overview_with_one_ec2_in(region: &str) -> (Hud, NodeId) {
         .set_region(id, Some(region.into()));
     hud.world_mut().resource_mut::<CapacityWindow>().open = true;
     hud.settle();
-    hud.must_show("この構成が捌ける上限");
+    hud.must_show("建物ごとの処理上限");
     (hud, id)
 }
 
@@ -240,7 +234,7 @@ fn the_capacity_row_goes_to_the_building_in_the_same_frame() {
     );
     assert_eq!(
         focus(&hud),
-        Some(focus_of(&hud, ec2)),
+        Some(ec2),
         "押したフレームのうちにカメラを寄せていない"
     );
 }
@@ -260,10 +254,7 @@ fn the_capacity_overview_follows_the_board_while_open() {
         city.pos.remove(&ec2);
     }
     hud.settle();
-    assert!(
-        hud.is_visible("この構成が捌ける上限"),
-        "前提: 窓は開いたまま"
-    );
+    assert!(hud.is_visible("建物ごとの処理上限"), "前提: 窓は開いたまま");
     assert!(
         go_button_on_the_row_in(&hud, "us-east-1").is_none(),
         "盤面から消えた建物の行が、開いたままの窓に残っている（行を溜めている）"
@@ -312,14 +303,9 @@ fn the_alarm_causes_select_the_building_and_skip_the_removed_ones() {
     clear_selection_and_focus(&mut hud);
     hud.click_exact(&text);
     assert_eq!(selected(&hud), Some(cause.node), "原因を押しても選ばない");
-    let cell = hud
-        .world()
-        .resource::<BoardProjection>()
-        .display_pos(hud.world().resource::<CityGraph>(), cause.node)
-        .expect("映っている");
     assert_eq!(
         focus(&hud),
-        Some(cell_to_world(cell)),
+        Some(cause.node),
         "原因を押してもカメラが寄らない"
     );
 
@@ -348,4 +334,157 @@ fn the_alarm_causes_select_the_building_and_skip_the_removed_ones() {
     press_and_release(&mut hud, at);
     assert_eq!(selected(&hud), None, "盤面に無い原因を押せる");
     assert_eq!(focus(&hud), None, "盤面に無い原因へカメラを寄せようとした");
+}
+
+/// 見ている地域に無い原因は押させない——押しても、その建物はいまの画面に描かれていない
+#[test]
+fn an_alarm_cause_in_another_region_cannot_be_pressed() {
+    let mut hud = tall_sandbox();
+    run_until_the_alarm(&mut hud);
+    let cause = causes(&hud)
+        .into_iter()
+        .find(|c| c.on_board)
+        .expect("前提: 盤面にある原因がある");
+    hud.world_mut()
+        .resource_mut::<CityGraph>()
+        .graph
+        .set_region(cause.node, Some("us-east-1".into()));
+    hud.run(game_app::play::rendering::board_view::project);
+    clear_selection_and_focus(&mut hud);
+    hud.settle();
+    let at = hud
+        .must_show(&format!(
+            "{}  {}  — ほかの地域にあります",
+            cause.name, cause.detail
+        ))
+        .rect
+        .center();
+    press_and_release(&mut hud, at);
+    assert_eq!((selected(&hud), focus(&hud)), (None, None));
+}
+
+// =============================================================================
+// 検索（2026-12-24 UI チェック 27・31）
+// =============================================================================
+
+/// `GLOBAL` 帯に出る CloudFront、地面に出る S3、建物にならない VPC と Subnet
+const SHOP: &str = r#"{"Resources":{
+    "Cdn":{"Type":"AWS::CloudFront::Distribution"},
+    "Files":{"Type":"AWS::S3::Bucket"},
+    "Net":{"Type":"AWS::EC2::VPC","Properties":{"CidrBlock":"10.0.0.0/16"}},
+    "PrivateA":{"Type":"AWS::EC2::Subnet","Properties":{"VpcId":{"Ref":"Net"},"CidrBlock":"10.0.1.0/24"}}
+}}"#;
+
+/// 表示の倍率 1.4 倍の窓（1280×720）に映る広さの半分
+const HALF_VIEW: Vec2 = Vec2::new(457.0, 257.0);
+
+fn shop() -> super::frame_census::Census1 {
+    let mut hud = Hud::sandbox();
+    hud.import("shop", SHOP);
+    super::frame_census::spawn_window(hud.world_mut());
+    let world = hud.world_mut();
+    for mut p in world.query::<&mut Projection>().iter_mut(world) {
+        if let Projection::Orthographic(o) = &mut *p {
+            o.area = Rect::from_center_half_size(Vec2::ZERO, HALF_VIEW);
+        }
+    }
+    super::frame_census::Census1::new(hud)
+}
+
+fn search_for(hud: &mut Hud, query: &str) {
+    hud.open(game_app::dialogs::FrontWindow::Search);
+    hud.world_mut()
+        .resource_mut::<game_app::play::ui::windows::search::SearchInput>()
+        .query = query.into();
+    hud.settle();
+}
+
+/// カメラの真ん中から見た、建物の絵の位置
+fn from_the_middle(s: &mut super::frame_census::Census1, node: NodeId) -> Vec2 {
+    let world = s.hud.world_mut();
+    let eye = world
+        .query_filtered::<&Transform, With<Camera2d>>()
+        .single(world)
+        .expect("カメラが1つ")
+        .translation
+        .truncate();
+    let drawn = world
+        .resource::<BoardProjection>()
+        .drawn_at(world.resource::<CityGraph>(), node)
+        .expect("映っている");
+    drawn.0 - eye
+}
+
+/// 押すと、その建物の絵が見える所までカメラが動く。`GLOBAL` 帯の建物は設計の座標と
+/// 絵の座標が違うので、設計の座標へ寄せると帯が画面の外に残る
+#[test]
+fn a_search_brings_the_drawn_building_into_view() {
+    let mut s = shop();
+    for (name, row) in [
+        ("Files", "Amazon S3"),
+        ("Cdn", "Amazon CloudFront  〔GLOBAL 帯〕"),
+    ] {
+        let node = s.hud.node_of(name);
+        search_for(&mut s.hud, name);
+        s.hud.click_exact(row);
+        s.idle();
+        assert_eq!(selected(&s.hud), Some(node));
+        let off = from_the_middle(&mut s, node);
+        assert!(
+            off.abs().cmple(HALF_VIEW * 0.8).all(),
+            "{name} が画面に入っていない: 真ん中から {off:?}"
+        );
+    }
+}
+
+/// 概要には帯を描かない。帯の建物を探して押したら、直前に見ていた地域へ入ってから寄せる
+#[test]
+fn a_strip_building_found_from_the_overview_opens_a_region() {
+    let mut s = shop();
+    let (cdn, files) = (s.hud.node_of("Cdn"), s.hud.node_of("Files"));
+    s.hud
+        .world_mut()
+        .resource_mut::<CityGraph>()
+        .graph
+        .set_region(files, Some("us-east-1".into()));
+    s.idle();
+    let home = s.hud.world().resource::<BoardView>().clone();
+    assert!(matches!(home, BoardView::Region(_)), "前提: {home:?}");
+    *s.hud.world_mut().resource_mut::<BoardView>() = BoardView::Overview;
+    s.idle();
+    assert_eq!(
+        *s.hud.world().resource::<BoardView>(),
+        BoardView::Overview,
+        "前提: 2地域あるので概要に居られる"
+    );
+    search_for(&mut s.hud, "Cdn");
+    s.hud.click_exact("Amazon CloudFront  〔GLOBAL 帯〕");
+    s.idle();
+    assert_eq!(*s.hud.world().resource::<BoardView>(), home);
+    let off = from_the_middle(&mut s, cdn);
+    assert!(off.abs().cmple(HALF_VIEW * 0.8).all(), "{off:?}");
+}
+
+/// 建物にならないものは、何なのかと、なぜ押せないのかを言う。名前は1度だけ
+#[test]
+fn a_part_without_a_building_says_what_it_is() {
+    let mut hud = Hud::sandbox();
+    hud.import("shop", SHOP);
+    let rows = |hud: &Hud| {
+        hud.texts()
+            .iter()
+            .filter(|t| t.contains("PrivateA"))
+            .count()
+    };
+    let before = rows(&hud);
+    search_for(&mut hud, "private");
+    hud.must_show("PrivateA（Subnet）");
+    hud.must_show("設計図にあります。建物としては選べません");
+    assert_eq!(
+        rows(&hud) - before,
+        1,
+        "名前が2度出ている: {:?}",
+        hud.texts()
+    );
+    assert!(hud.find("盤面には出ていません").is_none());
 }

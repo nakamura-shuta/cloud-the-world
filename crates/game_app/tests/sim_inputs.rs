@@ -564,7 +564,7 @@ fn the_rps_field_refuses_what_it_cannot_use() {
     assert_eq!(parse_rps("inf"), Err(TrafficError::NotPositive));
     assert_eq!(parse_rps("NaN"), Err(TrafficError::NotPositive));
     assert!(
-        parse_rps("0").unwrap_err().to_string().contains("外す"),
+        parse_rps("0").unwrap_err().to_string().contains("解除"),
         "0 を入れた人に次の一手を言っていない"
     );
 }
@@ -1060,9 +1060,13 @@ mod unit_origin {
             2,
             17,
         );
-        assert!(u.range_line().contains("正本"), "範囲: {}", u.range_line());
         assert!(
-            !u.start_line().contains("正本"),
+            u.range_line().contains("設計図"),
+            "範囲: {}",
+            u.range_line()
+        );
+        assert!(
+            !u.start_line().contains("設計図"),
             "⚠️ **開始台数まで「正本」と言っている**: {}",
             u.start_line()
         );
@@ -1096,7 +1100,7 @@ mod unit_origin {
         // 方式は常にカタログ由来——「AWS のポリシーを再現した」とは言わない
         assert!(policy.contains("ゲームのモデル"), "{policy}");
         assert!(
-            !policy.contains("正本"),
+            !policy.contains("設計図"),
             "⚠️ **方式が正本由来に見える**: {policy}"
         );
         // 3行が互いを含まない（1つに潰れていない）
@@ -1376,10 +1380,10 @@ fn a_disabled_rule_shows_no_input_box() {
 // トークン量の欄（docs/60 §3.1）
 // =============================================================================
 
-/// 「既定に戻す」が「確定」に勝つ。
+/// 「ゲームの初期値に戻す」が「確定」に勝つ。
 ///
 /// 欄からボタンへ移ると、同じフレームで `lost_focus()` も立つ。両方を積むと `None` のあとに
-/// `Some(打った値)` が乗り、「既定に戻す」を押したのに直前の入力が残る。
+/// `Some(打った値)` が乗り、初期値に戻したのに直前の入力が残る。
 #[test]
 fn resetting_the_token_amount_wins_over_the_field_losing_focus() {
     use game_app::play::ui::sim_section::{TokenCommit, token_commit};
@@ -1387,7 +1391,7 @@ fn resetting_the_token_amount_wins_over_the_field_losing_focus() {
     assert_eq!(
         token_commit(true, true, "9999", "8888"),
         TokenCommit::Reset,
-        "⚠️ **確定が勝っている**——「既定に戻す」を押したのに打った値が残る"
+        "⚠️ **確定が勝っている**——初期値に戻したのに打った値が残る"
     );
     // 確定だけなら確定する（「常に Reset」でも通る、を避ける）
     assert_eq!(

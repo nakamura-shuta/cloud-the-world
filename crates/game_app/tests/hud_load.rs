@@ -76,7 +76,7 @@ fn the_load_window_applies_everything_or_nothing() {
     }
     hud.click_exact("まとめて適用");
     assert!(
-        hud.is_visible("倍率の点が読めません"),
+        hud.is_visible("倍率は0以上の数で入力してください"),
         "読めない理由を出していない: {:?}",
         hud.texts()
     );
@@ -94,6 +94,8 @@ fn the_load_window_applies_everything_or_nothing() {
     );
 
     draft(&mut hud).points = vec![("600".into(), "2".into())];
+    // 直すと理由の行が消えて、ボタンの位置が変わる
+    hud.settle();
     hud.click_exact("まとめて適用");
     assert!(!load_is_open(&hud), "当てたのに窓が閉じない");
     assert_eq!(traffic(&hud, entry), Some(250.0), "入口が当たっていない");
@@ -264,7 +266,7 @@ fn the_demand_curve_draws_what_the_simulation_counts() {
     let total = set_entrances(&mut sandbox, 120.0);
     sandbox.world_mut().resource_mut::<LoadCurve>().0 = step.clone();
     sandbox.settle();
-    sandbox.must_show(&format!("+ 入口 {total:.0} rps"));
+    sandbox.must_show(&format!("+ 入口 {total:.0}件/秒"));
     sandbox.must_show("× 倍率こみ（最大 ×3.0）");
     let want = bars_from_the_pure_functions(&sandbox, &effective(&LoadCurve(step.clone()), true));
     assert_same_bars(&curve_bars(&sandbox), &want, "サンドボックスの需要カーブ");
@@ -302,4 +304,167 @@ fn the_left_panel_offers_no_subnet_to_place_into() {
         offenders.is_empty(),
         "左パネルに入り先を選ぶ欄が戻っている: {offenders:?}"
     );
+}
+
+// =============================================================================
+// どの建物の・どの欄の話かが、その場で分かる（2026-12-24 UI チェック 25・28・29・30）
+// =============================================================================
+
+const TWO_BUCKETS: &str = r#"{"Resources":{
+    "Assets":{"Type":"AWS::S3::Bucket"},
+    "Logs":{"Type":"AWS::S3::Bucket"}
+}}"#;
+
+fn with_two_buckets() -> Hud {
+    let mut hud = Hud::sandbox();
+    hud.import("buckets", TWO_BUCKETS);
+    open_the_load_window(&mut hud);
+    hud
+}
+
+fn type_entry(hud: &mut Hud, logical: &str, text: &str) {
+    let node = hud.node_of(logical);
+    draft(hud)
+        .entries
+        .iter_mut()
+        .find(|(id, _)| *id == node)
+        .unwrap_or_else(|| panic!("前提: ⚡ に {logical} の行がある"))
+        .1 = text.into();
+    hud.settle();
+}
+
+/// 同じサービス・同じタイプが並んでも、どの建物に入れるのかを言う
+#[test]
+fn every_entrance_row_says_which_building_it_is() {
+    let hud = with_two_buckets();
+    hud.must_show("Assets（s3 standard）");
+    hud.must_show("Logs（s3 standard）");
+
+    // ミッションの最初の建物も、論理IDで呼ぶ
+    let mut hud = Hud::mission();
+    open_the_load_window(&mut hud);
+    let rows = draft(&mut hud).entries.clone();
+    assert!(!rows.is_empty(), "前提: 入口を持てる建物がある");
+    let texts = hud.texts();
+    for (id, _) in rows {
+        let named = hud
+            .world()
+            .resource::<game_app::play::design::document::IaCState>()
+            .bindings
+            .resources_of(id)
+            .first()
+            .map(|l| format!("{l}（"))
+            .expect("前提: 正本に結ばれている");
+        assert!(
+            texts.iter().any(|t| t.starts_with(&named)),
+            "{named} の行が無い: {texts:?}"
+        );
+    }
+}
+
+/// 合計は小さい量も出し、読めない欄があれば数字の代わりにそう言う
+#[test]
+fn the_total_keeps_small_amounts_and_admits_unreadable_fields() {
+    let mut hud = with_two_buckets();
+    type_entry(&mut hud, "Logs", "0.4");
+    hud.must_show("合計 0.4件/秒");
+    type_entry(&mut hud, "Assets", "たくさん");
+    hud.must_show("合計を計算できません（入力エラー1件）");
+}
+
+/// 直す欄のすぐ下で理由を言い、直したら消える
+#[test]
+fn an_error_is_told_at_its_field_and_goes_away_when_fixed() {
+    let mut hud = with_two_buckets();
+    type_entry(&mut hud, "Assets", "0");
+    type_entry(&mut hud, "Logs", "10");
+    let why = "0より大きい数にしてください。入力を止めるには空欄にします";
+    assert!(hud.find(why).is_none(), "打っている途中は叱らない");
+    hud.click_exact("まとめて適用");
+    assert!(load_is_open(&hud));
+    let told = hud.must_show(&format!("Assets の入力は、{why}")).rect;
+    let (row, next) = (
+        hud.must_show("Assets（s3 standard）").rect,
+        hud.must_show("Logs（s3 standard）").rect,
+    );
+    assert!(
+        row.max.y <= told.min.y && told.max.y <= next.min.y,
+        "直す欄のすぐ下にない: {row:?} {told:?} {next:?}"
+    );
+    hud.must_show("入力エラーが1件あります");
+
+    type_entry(&mut hud, "Assets", "5");
+    assert!(hud.find(why).is_none(), "直したのに残っている");
+    assert!(hud.find("入力エラーが").is_none());
+    hud.click_exact("まとめて適用");
+    assert!(!load_is_open(&hud));
+    let (a, l) = (hud.node_of("Assets"), hud.node_of("Logs"));
+    assert_eq!(
+        (traffic(&hud, a), traffic(&hud, l)),
+        (Some(5.0), Some(10.0))
+    );
+}
+
+/// 時刻と倍率は、どちらをどう直すのかを分けて言う
+#[test]
+fn a_point_says_whether_the_time_or_the_factor_is_wrong() {
+    let mut hud = with_two_buckets();
+    draft(&mut hud).points = vec![("9:00".into(), "2".into()), ("600".into(), "-1".into())];
+    draft(&mut hud).demand = vec![("朝".into(), "10".into())];
+    hud.settle();
+    hud.click_exact("まとめて適用");
+    let mut seen = hud.texts();
+    let bottom = hud.must_show("入力エラーが3件あります").rect;
+    hud.scroll(egui::pos2(bottom.center().x, bottom.min.y - 60.0), -2000.0);
+    seen.extend(hud.texts());
+    let count = |what: &str| {
+        let all: std::collections::BTreeSet<&String> =
+            seen.iter().filter(|t| t.contains(what)).collect();
+        all.len()
+    };
+    assert_eq!(
+        count("時刻は分で入力してください（例: 9:00 は 540）"),
+        1,
+        "{seen:?}"
+    );
+    assert_eq!(count("倍率は0以上の数で入力してください（例: 5）"), 1);
+}
+
+/// 直す欄が隠れていたら、そこまで送る——下に短い件数だけ出ても、どこを直すのか分からない
+#[test]
+fn a_hidden_error_is_scrolled_into_view() {
+    let mut hud = Hud::sandbox_sized(1280.0, 720.0);
+    let many: Vec<String> = (0..30)
+        .map(|i| format!(r#""Bucket{i:02}":{{"Type":"AWS::S3::Bucket"}}"#))
+        .collect();
+    hud.import(
+        "many",
+        &format!(r#"{{"Resources":{{{}}}}}"#, many.join(",")),
+    );
+    open_the_load_window(&mut hud);
+    draft(&mut hud).points = vec![("600".into(), "二倍".into())];
+    hud.settle();
+    let why = "倍率は0以上の数で入力してください";
+    hud.click_exact("まとめて適用");
+    hud.settle();
+    assert!(hud.is_visible(why), "{:?}", hud.texts());
+}
+
+/// 急増のボタンは何が足されるかを先に言い、いまの設定を消さない。同じ時刻になったら、
+/// 後のほうを黙って勝たせず、どちらかを消すよう言う
+#[test]
+fn adding_a_surge_keeps_the_settings_and_reports_a_clash() {
+    let mut hud = with_two_buckets();
+    draft(&mut hud).points = vec![("40".into(), "2".into())];
+    hud.settle();
+    let bottom = hud.must_show("まとめて適用").rect;
+    hud.scroll(egui::pos2(bottom.center().x, bottom.min.y - 60.0), -2000.0);
+    hud.click("負荷の急増を追加（40分に5倍、80分に1倍）");
+    let points = draft(&mut hud).points.clone();
+    let at = |t: &str, x: &str| (t.to_string(), x.to_string());
+    assert_eq!(points, [at("40", "2"), at("40", "5"), at("80", "1")]);
+    hud.settle();
+    hud.must_show("40分の設定が重複しています。どちらかを削除してください");
+    hud.click_exact("まとめて適用");
+    assert!(load_is_open(&hud) && curve(&hud).is_identity());
 }

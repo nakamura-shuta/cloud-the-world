@@ -40,7 +40,8 @@ pub use resource::{
     ServiceManagedScale, StorageRequestModel, ThroughputAxis, TtlPolicy, WorkloadProfile,
 };
 pub use sim::{
-    CostLine, DesignCapacity, NodeStat, RegionConcurrency, ReservationProblem, SimSummary,
-    Simulation, SimulationPlan, TickReport, accepts_traffic, design_capacity, effective_elastic,
-    injected_total, injected_traffic, workers_without_db_path,
+    CostLine, DesignCapacity, EntryFlow, NodeStat, RegionConcurrency, ReservationProblem,
+    SimSummary, Simulation, SimulationPlan, TickReport, accepts_traffic, demand_entrances,
+    design_capacity, effective_elastic, event_inflow, injected_total, injected_traffic,
+    workers_without_db_path,
 };

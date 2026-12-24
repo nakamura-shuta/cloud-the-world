@@ -290,7 +290,7 @@ fn security_groups_of(props: &IaCProperties, building: &LogicalId) -> Vec<Networ
 }
 
 /// `AWS::EC2::RouteTable` → `RouteTable`。画面に出すのは短い名前。
-fn short_kind(cfn_type: &str) -> String {
+pub(crate) fn short_kind(cfn_type: &str) -> String {
     cfn_type.rsplit("::").next().unwrap_or(cfn_type).to_string()
 }
 

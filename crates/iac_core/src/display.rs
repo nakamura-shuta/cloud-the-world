@@ -409,7 +409,7 @@ pub static PROPERTY_DISPLAY: [PropertyDisplay; 142] = [
     d(
         "AWS::Lambda::Function",
         "ReservedConcurrentExecutions",
-        "予約並行実行数",
+        "予約済み同時実行数",
     ),
     d("AWS::Lambda::Function", "Role", "実行ロール"),
     d("AWS::Lambda::Function", "Tags", "タグ"),

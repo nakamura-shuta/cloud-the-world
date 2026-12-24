@@ -40,8 +40,11 @@ pub struct Imported {
 /// どの段で止まったか。段ごとに人がすべきことが違うので混ぜない。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportFlowError {
-    /// ファイルを読めない（存在しない・権限が無い）
-    Read { path: String, detail: String },
+    /// ファイルを読めない。`kind` で直し方が分かれる（場所の間違い・権限）
+    Read {
+        path: String,
+        kind: std::io::ErrorKind,
+    },
     /// テンプレートとして読めない
     Parse(ImportError),
     /// 計画を作れない。カタログのプロバイダ違いなど
@@ -55,10 +58,27 @@ pub enum ImportFlowError {
 impl std::fmt::Display for ImportFlowError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            ImportFlowError::Read { path, detail } => {
-                write!(f, "{path} を読めません: {detail}")
+            ImportFlowError::Read { path, kind } => {
+                use std::io::ErrorKind;
+                let what = match kind {
+                    ErrorKind::NotFound => {
+                        "ファイルが見つかりません。場所とファイル名を確認してください"
+                    }
+                    ErrorKind::PermissionDenied => {
+                        "ファイルを開く許可がありません。ファイルの権限を確認してください"
+                    }
+                    ErrorKind::InvalidData => {
+                        "文字のファイルとして読めません。CloudFormation のテンプレート（JSON）か確認してください"
+                    }
+                    ErrorKind::IsADirectory => {
+                        "フォルダです。中のテンプレート（JSON）のファイルを選んでください"
+                    }
+                    _ => "ファイルを読めません",
+                };
+                write!(f, "{what}（{path}）")
             }
-            ImportFlowError::Parse(e) => write!(f, "テンプレートとして読めません: {e}"),
+            // 理由の側が何を直すかを言う（`ImportError` の Display）
+            ImportFlowError::Parse(e) => write!(f, "{e}"),
             ImportFlowError::Plan(e) => write!(f, "計画を作れません: {e}"),
             ImportFlowError::Build(e) => write!(f, "盤面を組めません: {e}"),
             ImportFlowError::Merge(e) => write!(f, "既存の構成へ足せません: {e}"),
@@ -153,7 +173,7 @@ pub fn import_file(
 ) -> Result<Imported, ImportFlowError> {
     let json = std::fs::read_to_string(path).map_err(|e| ImportFlowError::Read {
         path: path.display().to_string(),
-        detail: e.to_string(),
+        kind: e.kind(),
     })?;
     import_template(&json, catalog, layout, default_region, existing, overrides)
 }

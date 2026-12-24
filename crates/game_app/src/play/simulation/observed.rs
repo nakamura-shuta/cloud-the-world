@@ -66,21 +66,21 @@ pub fn availability_line(o: &Observed, need_pct: f64) -> String {
     let lost = (o.total - o.served).max(0.0);
     // 日本語は1文字が ASCII 2つぶんの幅なので、言い換えるたびに幅が動く（`（99.9%以上）` は収まらなかった）
     let mut s = format!(
-        "可用性 {:.2}%（{:.1}%以上）落 {}",
+        "可用性 {:.2}%（{:.1}%以上）失敗 {}",
         o.avail_pct,
         need_pct,
         count(lost)
     );
-    // 0 のときは書かない——常に `thr 0` が出ると、本当に出たときに気付けない
+    // 0 のときは書かない——常に「拒否 0」が出ると、本当に出たときに気付けない
     if o.throttled >= 0.5 {
-        s.push_str(&format!(" · thr {}", count(o.throttled)));
+        s.push_str(&format!(" 拒否 {}", count(o.throttled)));
     }
     s
 }
 
 /// 件数を短く。桁は落とさず区切りだけ入れる——`1.2M` のような丸めは
 /// 「何件落ちたか」を知る目的と衝突する。
-fn count(v: f64) -> String {
+pub fn count(v: f64) -> String {
     let n = v.max(0.0).round() as u64;
     let s = n.to_string();
     let mut out = String::new();
@@ -91,6 +91,23 @@ fn count(v: f64) -> String {
         out.push(c);
     }
     out
+}
+
+/// 毎秒の量などを字にする。桁区切りを入れ、小さい量を 0 に丸めない——`0.4` が「0」と出ると、
+/// 設定した値が効いていないように見える。
+pub fn quantity(v: f64) -> String {
+    if !v.is_finite() {
+        return "-".into();
+    }
+    let tenths = (v.max(0.0) * 10.0).round();
+    if tenths == 0.0 && v > 0.0 {
+        return "0.1未満".into();
+    }
+    let whole = count((tenths / 10.0).floor());
+    match tenths % 10.0 {
+        0.0 => whole,
+        d => format!("{whole}.{d}"),
+    }
 }
 
 /// レイテンシの行。通算（p95）といま（`latency_ms`）を書き分ける。
@@ -146,12 +163,9 @@ pub fn busiest(stats: &[NodeStat], graph: &Graph, take: usize) -> Vec<(NodeId, S
                 .map(|n| format!("{} {}", n.service.service, n.service.variant))
                 .unwrap_or_else(|| format!("node{}", s.id.0));
             // 桁の規則は利用率の純関数1本（docs/50 §4.2 判断3）
-            let mut detail = crate::play::ui::inspector::utilization(s.utilization).text;
-            if s.overloaded {
-                detail.push_str(" 超過");
-            }
+            let mut detail = crate::play::ui::inspector::load_text(s.utilization);
             if s.queue_len > 0.5 {
-                detail.push_str(&format!(" · たまり {}", count(s.queue_len)));
+                detail.push_str(&format!(" · 処理待ち {}件", count(s.queue_len)));
             }
             (s.id, name, detail)
         })
@@ -163,9 +177,9 @@ pub fn busiest(stats: &[NodeStat], graph: &Graph, take: usize) -> Vec<(NodeId, S
 /// サンドボックスは達成条件を持たない——`99.9% 以上が必要` を出すと、在りもしない条件に見える。
 pub fn availability_only(o: &Observed) -> String {
     let lost = (o.total - o.served).max(0.0);
-    let mut s = format!("可用性 {:.2}% 落 {}", o.avail_pct, count(lost));
+    let mut s = format!("可用性 {:.2}% 失敗 {}", o.avail_pct, count(lost));
     if o.throttled >= 0.5 {
-        s.push_str(&format!(" · thr {}", count(o.throttled)));
+        s.push_str(&format!(" 拒否 {}", count(o.throttled)));
     }
     s
 }
@@ -179,17 +193,23 @@ pub fn latency_only(o: &Observed) -> String {
     s
 }
 
+/// 料金の行（ミッション用）。使った額と予算を並べる——終わったときの見込みとは別の行に出す。
+pub fn cost_line(spent: f64, budget: f64) -> String {
+    format!("料金 累計 ${spent:.2} ／ 予算 ${budget:.2}")
+}
+
 /// 滞留の行。`backlog_total` と `backlog_settled` を分ける——前者は直近 tick の投入も含むので、
 /// 常に1 tick ぶん多い。
 ///
-/// 0 のときは行ごと出さない（`None`）——キューの無い構成で毎回 `q 0` が出ると、読む行が増える。
+/// 0 のときは行ごと出さない（`None`）——キューの無い構成で毎回「処理待ち 0件」が出ると、読む行が増える。
 pub fn backlog_line(o: &Observed) -> Option<String> {
     if o.backlog_total < 0.5 && o.backlog_settled < 0.5 {
         return None;
     }
     Some(format!(
-        "queue {:.0} 件（捌けず {:.0}）",
-        o.backlog_total, o.backlog_settled
+        "処理待ち {}件（直近の受付を除く {}件）",
+        count(o.backlog_total),
+        count(o.backlog_settled)
     ))
 }
 
@@ -248,15 +268,15 @@ mod tests {
         let o = observed(99.0, 990.0, 1000.0, 7.0, 100.0);
         let line = availability_line(&o, 99.0);
         // 落ちた件数（1000 - 990）が出る
-        assert!(line.contains("落 10"), "落ちた件数が出ていない: {line}");
-        assert!(line.contains("thr 7"), "throttled が出ていない: {line}");
+        assert!(line.contains("失敗 10"), "落ちた件数が出ていない: {line}");
+        assert!(line.contains("拒否 7"), "throttled が出ていない: {line}");
     }
 
     /// 0 のときは書かない——常に出ると目が滑り、本当に出たとき気付けない。
     #[test]
     fn a_zero_throttle_is_not_written() {
         let o = observed(100.0, 1000.0, 1000.0, 0.0, 10.0);
-        assert!(!availability_line(&o, 99.0).contains("thr"));
+        assert!(!availability_line(&o, 99.0).contains("拒否"));
     }
 
     /// 通算といまを混同しない（docs/30 §2.1）。

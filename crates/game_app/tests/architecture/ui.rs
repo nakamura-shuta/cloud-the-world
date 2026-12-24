@@ -677,31 +677,6 @@ fn placing_reads_only_the_drop_target() {
     );
 }
 
-/// 警報から寄せるカメラは、映している位置を読む（docs/50 §4.1 D-10）。
-///
-/// 描画・矩形判定・マス判定は同じ（射影後の）位置を読む契約なのに、警報のカメラだけ `city.pos` を
-/// 直読みし、`GLOBAL` 帯へ射影した Global サービスのとき元のマスへ寄った。`is_shown` も見る——
-/// 別リージョンの建物は盤面に在るが描かれていないので、押させると何も無いマスへ寄る。
-#[test]
-fn the_alert_panel_moves_the_camera_to_the_cell_it_is_showing() {
-    let src = std::fs::read_to_string(crate_src().join("play/ui/panels/alert.rs"))
-        .expect("play/ui/panels/alert.rs");
-    let code = &src[..test_mod_at(&src)];
-    assert!(
-        !code.contains("city.pos"),
-        "警報が `city.pos` を直読みしている（射影前の座標へ寄る）"
-    );
-    assert!(
-        // 引数の字面までは見ない（`&city` が `city` になっただけで鳴った）。直読みは上の `city.pos` が捕まえる
-        code.contains("proj.display_pos("),
-        "警報が `display_pos` を通っていない"
-    );
-    assert!(
-        code.contains("proj.is_shown("),
-        "映していない建物を押させている（何も無いマスへ寄る）"
-    );
-}
-
 /// フェーズを書くのは `apply_command` の中だけ（docs/50 §4.4 C-1・docs/71 R3-2 まとまり G）。
 ///
 /// 実行操作の入口は3本（キー・上部バー・`RESULT` の「設計へ戻る」）ある。かつて `RESULT` だけ
@@ -1378,18 +1353,31 @@ fn the_diagnostic_colors_come_from_one_token() {
 
     // ② トークンを通って描いていること。①だけだと、他モジュールの色定数を借りる形
     //    （旧 `ui::windows::import::RESERVATION_COLOR`）が素通りする
-    let at = diag.find("pub fn frame(").expect("共通レンダラが無い");
-    let open = at + diag[at..].find('{').expect("本体が無い");
-    let body = brace_body(&diag[open..]);
+    //    診断を描く3か所（先頭の枠・書き出しの理由・AWS の注意）は、行を描く `rows` の1本を通る
+    let rows = function_body(&diag, "rows").expect("行のレンダラが無い");
     assert!(
-        body.contains("DiagnosticStyle::of("),
+        rows.contains("DiagnosticStyle::of("),
         "レンダラが severity から色を引いていない（枠ごとに違う色で出せる）"
     );
-    for bad in ["colored_label", "Color32", "from_rgb"] {
+    let callers = ["frame", "export_reasons", "aws_notes"].map(|f| {
+        (
+            f,
+            function_body(&diag, f).unwrap_or_else(|| panic!("{f} が無い")),
+        )
+    });
+    for (f, body) in &callers {
         assert!(
-            !body.contains(bad),
-            "レンダラが `{bad}` で色を当てている——描き方はトークンの側に置くこと"
+            body.contains("rows("),
+            "{f} が共通の行のレンダラを通っていない"
         );
+    }
+    for body in callers.iter().map(|(_, b)| b).chain([&rows]) {
+        for bad in ["colored_label", "Color32", "from_rgb"] {
+            assert!(
+                !body.contains(bad),
+                "レンダラが `{bad}` で色を当てている——描き方はトークンの側に置くこと"
+            );
+        }
     }
 
     // ③ `DiagnosticStyle` の定義は1箇所（2つ在れば、片方だけ直した実装が通る）
@@ -1740,8 +1728,8 @@ fn not_checking_the_az_is_said_in_both_places() {
 ///
 /// | | 何を指すか | 例 |
 /// |---|---|---|
-/// | 想定 | 人が置く前提 | `想定の型` / `想定の入口` / `※ 想定のみ（CFn には出ません）` |
-/// | 予測 | 計算して出る側 | `予測と相違` / `予測に未反映` / `予測に効きません` |
+/// | 想定 | 人が置く前提 | `想定の入口` |
+/// | 予測 | 計算して出る側 | `予測に使うタイプ` / `予測への影響` / `予測に未反映` / `予測に効きません` |
 ///
 /// 1語に統一しない——`予測の入口`（入口は人が決める）も `想定と相違`（相違するのは結果）も成り立たない。
 /// `実物` と合わせて、実物 → 想定 → 予測の流れで読める。コメントと識別子（`SimEdit`・`sim_section` など
@@ -1783,6 +1771,79 @@ fn the_word_sim_never_reaches_the_screen() {
         leaked.is_empty(),
         "⚠️ **画面に出る文字列に「シム」が残っている**（{}件）——\n\
          ⚠️ **人が置く前提なら「想定」／計算して出る側なら「予測」**:\n  {}",
+        leaked.len(),
+        leaked.join("\n  ")
+    );
+}
+
+/// 画面に開発の言葉を出さない（2026-12-24 UI チェック §言葉の判断）。
+///
+/// | 出さない | 画面での言い方 |
+/// |---|---|
+/// | 正本 | 設計図 |
+/// | ノード | 建物 |
+/// | 秘密の本文・秘密 | 機密値 |
+/// | 総称 | 汎用の CfnResource |
+/// | slots | 同時実行数の数だけ |
+///
+/// 行をまたぐ文字列も見る（`\` で折り返した文の続きに残りやすい）。落ちたときに開発者だけが読む字
+/// （`expect`・ログ）と、試験は対象外。
+#[test]
+fn developer_words_never_reach_the_screen() {
+    const WORDS: [&str; 5] = ["正本", "ノード", "秘密", "総称", "slots"];
+    /// 文字列リテラルと、その直前の字
+    fn literals(code: &str) -> Vec<(String, String)> {
+        let chars: Vec<char> = code.chars().collect();
+        let (mut out, mut i) = (Vec::new(), 0);
+        while i < chars.len() {
+            if chars[i] == '"' && !(i > 0 && chars[i - 1] == '\'') {
+                let start = i;
+                i += 1;
+                while i < chars.len() && chars[i] != '"' {
+                    i += if chars[i] == '\\' { 2 } else { 1 };
+                }
+                let before: String = (chars[start.saturating_sub(40)..start].iter())
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                out.push((
+                    before,
+                    chars[start + 1..i.min(chars.len())].iter().collect(),
+                ));
+            }
+            i += 1;
+        }
+        out
+    }
+    let mut dirs = vec![crate_src()];
+    let (mut seen, mut leaked) = (0, Vec::new());
+    while let Some(dir) = dirs.pop() {
+        for e in std::fs::read_dir(&dir).expect("ソースの置き場").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                dirs.push(p);
+                continue;
+            }
+            // `tests.rs` は `#[cfg(test)] mod tests;` の中身
+            if p.extension().is_none_or(|x| x != "rs") || p.ends_with("tests.rs") {
+                continue;
+            }
+            let src = std::fs::read_to_string(&p).expect("read");
+            let code = code_only(&src[..test_mod_at(&src)]);
+            for (before, text) in literals(&code) {
+                seen += 1;
+                let for_developers = [".expect(", "error!(", "warn!(", "panic!("]
+                    .iter()
+                    .any(|m| before.ends_with(m));
+                if !for_developers && WORDS.iter().any(|w| text.contains(w)) {
+                    leaked.push(format!("{}: {text}", p.display()));
+                }
+            }
+        }
+    }
+    assert!(seen > 1000, "前提: 文字列をほとんど見ていない（{seen}件）");
+    assert!(
+        leaked.is_empty(),
+        "⚠️ **画面に出る文字列に、開発の言葉が残っている**（{}件）:\n  {}",
         leaked.len(),
         leaked.join("\n  ")
     );
@@ -2088,99 +2149,6 @@ fn has_a_run_of_spaces(code: &str) -> bool {
 // ══════════════════════════════════════════════════════════════
 // E 節の中身が正本・純関数から出ること
 // ══════════════════════════════════════════════════════════════
-
-/// 観測値の文言は `observed` の純関数から取る（docs/30 §2.1）。
-///
-/// 純関数が在っても、画面へ繋がなければ何も出ない——`play/simulation/observed.rs` は純関数も番人も
-/// 揃っていたのに画面が1つも呼ばず、`format!` を直書きしていた。直書きへ戻ると、文言を試すのにシムを
-/// 走らせる必要が出て、数字の意味づけ（分子と分母・通算といま）が2箇所に散る。
-#[test]
-fn the_observed_lines_come_from_the_pure_functions() {
-    // 節は `panels/left_input.rs`（docs/42 §2.8）。見出し「実測値」（docs/62 §2.2）の字面が、この番人と
-    // `the_observed_panel_asks_the_sim_state_not_just_the_option` の探索キーなので、直すときは同時に直す
-    let src = std::fs::read_to_string(crate_src().join("play/ui/panels/left_input.rs"))
-        .expect("play/ui/panels/left_input.rs");
-    let src = &src[..test_mod_at(&src)];
-    let lines: Vec<&str> = src.lines().collect();
-    let at = lines
-        .iter()
-        // 閉じ引用符まで含めない——見出しに括弧書きが付いて外れた
-        .position(|l| l.contains("\"実測値"))
-        .expect("OBSERVED が無い");
-    let body: Vec<&str> = lines[at..(at + 110).min(lines.len())].to_vec();
-    let joined = body.join("\n");
-
-    for (needle, what) in [
-        ("observed::Observed::of(", "観測値の取り出し"),
-        ("observed::availability_line(", "可用性の行"),
-        ("observed::latency_line(", "レイテンシの行"),
-        ("observed::backlog_line(", "滞留の行"),
-        ("observed::not_observed_line(", "未観測のときの行"),
-    ] {
-        assert!(
-            joined.contains(needle),
-            "{what}が `observed` の純関数を通っていない（`hud.rs` に直書きされている）"
-        );
-    }
-    // 同じ数字を `format!` で組み立て直していない——純関数と直書きが両方在ると、片方だけ直して食い違う
-    for stale in ["avail {avail", "p95 {p95", "avail: need >=", "p95: need <="] {
-        assert!(
-            !joined.contains(stale),
-            "観測値の文言が `hud.rs` に直書きのまま残っている: {stale}"
-        );
-    }
-}
-
-/// 観測値を出すかは `SimState` の1本で決める（docs/30 §3.1）——`sim.is_some()` だけを見ていた頃、
-/// 設定の誤りで tick を1回も回していないのに「可用性100%・p95 0ms」が緑で出ていた。
-#[test]
-fn the_observed_panel_asks_the_sim_state_not_just_the_option() {
-    // 探索キーは上の番人と同じ（見出し「実測値」。直すときは同時に直す）
-    let src = std::fs::read_to_string(crate_src().join("play/ui/panels/left_input.rs"))
-        .expect("play/ui/panels/left_input.rs");
-    let src = &src[..test_mod_at(&src)];
-    // 行で切る——バイト位置で切ると日本語の途中で割れる
-    let lines: Vec<&str> = src.lines().collect();
-    let at = lines
-        .iter()
-        // 閉じ引用符まで含めない——見出しに括弧書きが付いて外れた
-        .position(|l| l.contains("\"実測値"))
-        .expect("OBSERVED が無い");
-    // 窓は次の関数の頭まで——行数で切ると、節に行を足すたびに番人が「無い」と言い出す
-    let end = lines[at..]
-        .iter()
-        .position(|l| l.starts_with("pub(crate) fn ") || l.starts_with("pub fn "))
-        .map(|i| at + i)
-        .unwrap_or(lines.len());
-    let body: Vec<&str> = lines[at..end].to_vec();
-    let joined = body.join("\n");
-
-    // 関数名が在るだけでは足りない——観測値を読む行そのものが判断を通っていることを見る
-    let summary = body
-        .iter()
-        .position(|l| l.contains("s.sim.summary()") && l.contains("let sum"))
-        .expect("要約を読む行が無い");
-    let guard = body[summary.saturating_sub(3)..summary].join("\n");
-    assert!(
-        guard.contains("has_observations()"),
-        "要約を `SimState` の判断なしに読んでいる（嘘の緑が戻る）: {guard}"
-    );
-    // 理由も状態から取る——「走らせていない」と「止まっている」を同じ言葉にしない
-    assert!(
-        joined.contains("why_not()"),
-        "出せない理由を状態から取っていない"
-    );
-    // 課金内訳も同じ判断を通る（片方だけ出ると食い違う）
-    let bill = body
-        .iter()
-        .position(|l| l.contains("bill_lines("))
-        .expect("課金内訳が無い");
-    let before = body[bill.saturating_sub(4)..bill].join("\n");
-    assert!(
-        before.contains("has_observations()"),
-        "課金内訳だけが古い判断を使っている"
-    );
-}
 
 /// NETWORK 節は正本から再導出する（docs/37 §6）——作ったものを UI の一時状態で補完すると、正本に無い
 /// （保存も書き出しもされない）部品が画面に出る。
@@ -2494,8 +2462,9 @@ fn every_diagnostic_code_has_a_producer() {
         "MissingRequired",
     ];
     /// 腕を全部並べる「分類」の関数——ここに在っても作られたことにならない。
-    const CLASSIFIERS: [&str; 4] = [
+    const CLASSIFIERS: [&str; 5] = [
         "severity",
+        "bearing",
         "override_entry",
         "remove_entry",
         "blocks_export",

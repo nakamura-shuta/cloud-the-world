@@ -98,7 +98,7 @@ const NOT_ON_THE_STRIP: &str = "GLOBAL の帯には置けません（Global の�
 /// 帯の並びは射影が決める。地面へ運べたように見せても、離すと帯へ戻る
 const STAYS_ON_THE_STRIP: &str =
     "Global のサービスは GLOBAL の帯に並びます（地面へは動かせません）";
-const TAKEN: &str = "そこには別の建物があります";
+const TAKEN: &str = "建物があります。空いているマスを選んでください";
 /// 空の枠の席は保存しない（docs/72 §8）——動かせても、開き直すと元の決め方に戻る
 const NOTHING_INSIDE: &str = "中に建物が1つもありません（建物を置くと、枠ごと動かせます）";
 const ASKS_TO_MOVE: &str = "離すと、Subnet を移すか確認します";
@@ -1160,7 +1160,7 @@ fn decide_into(
 
 /// Subnet を選ぶ窓を開く（帯からも、枠からも通る1本）。
 ///
-/// 2か所で組み立てない——片方だけ `groups` を渡し忘れると、「既存の Group を選ぶ」が黙って消える。
+/// 2か所で組み立てない——片方だけ `groups` を渡し忘れると、「既存の DB サブネットグループを使う」が黙って消える。
 /// `preselect` は落とした枠（枠へ落としたときだけ `Some`）。
 #[allow(clippy::too_many_arguments)]
 fn open_choose_subnets(
@@ -2167,7 +2167,8 @@ mod subnet_window_runtime {
         for _ in 0..4 {
             ctx.begin_pass(input.take());
             draw();
-            let out = ctx.end_pass();
+            let mut out = ctx.end_pass();
+            out.textures_delta.clear();
             let again = out.platform_output.requested_discard();
             last = Some(out);
             if !again {
@@ -2266,6 +2267,7 @@ mod subnet_window_runtime {
                         groups: &[],
                         security_groups: &[],
                         shape: None,
+                        moving: false,
                     },
                     &mut picked,
                 );
@@ -2276,7 +2278,7 @@ mod subnet_window_runtime {
         let out = draw();
         // `draw` はここが最後の出番なので、`answer` の借りはここで終わる
         assert_eq!(answer, Answer::Waiting, "⚠️ **押していないのに答えが出た**");
-        must_show(&out, "取消");
+        must_show(&out, "配置をやめる");
     }
 
     fn press(pos: egui::Pos2) -> Vec<egui::Event> {
@@ -2354,7 +2356,7 @@ mod subnet_window_runtime {
         let out = frame(&mut world, &mut schedule, &ctx, Vec::new());
 
         // 空振りでないこと——窓が本当に描かれた
-        must_show(&out, "取消");
+        must_show(&out, "配置をやめる");
         assert!(is_open(&world), "⚠️ **1フレームで窓が閉じた**");
         assert!(
             matches!(
@@ -2378,7 +2380,14 @@ mod subnet_window_runtime {
         settle(&mut world, &mut schedule, &ctx);
         let out = frame(&mut world, &mut schedule, &ctx, Vec::new());
 
-        must_show(&out, "取消");
+        must_show(&out, "移動をやめる");
+        // 移すときに「指定せず配置」は無い——押しても何も変わらない
+        assert!(
+            !texts(&out)
+                .iter()
+                .any(|t| t.contains("Subnet を指定せず配置")),
+            "移す窓に、押しても効かないボタンが出ている"
+        );
         assert!(is_open(&world), "⚠️ **1フレームで窓が閉じた**");
         assert!(
             matches!(
@@ -2400,7 +2409,7 @@ mod subnet_window_runtime {
         // ① 描く（押す場所を知るのに要る）——測りの1フレームを挟む
         settle(&mut world, &mut schedule, &ctx);
         let out = frame(&mut world, &mut schedule, &ctx, Vec::new());
-        let at = must_show(&out, "どこにも入れない");
+        let at = must_show(&out, "Subnet を指定せず配置");
         // ② 押して、③ 離す（実機と同じ2フレーム）
         frame(&mut world, &mut schedule, &ctx, press(at));
         frame(&mut world, &mut schedule, &ctx, release(at));
@@ -2627,7 +2636,7 @@ mod subnet_window_runtime {
 
         settle(&mut world, &mut schedule, &ctx);
         let out = frame(&mut world, &mut schedule, &ctx, Vec::new());
-        let at = must_show(&out, "取消");
+        let at = must_show(&out, "移動をやめる");
         frame(&mut world, &mut schedule, &ctx, press(at));
         frame(&mut world, &mut schedule, &ctx, release(at));
 
@@ -2779,7 +2788,7 @@ mod subnet_window_runtime {
             scale_factor: 1.0,
         });
         camera.computed.clip_from_view =
-            Mat4::orthographic_rh(-400.0, 400.0, -300.0, 300.0, -1000.0, 1000.0);
+            bevy::math::proj::orthographic(-400.0, 400.0, -300.0, 300.0, -1000.0, 1000.0);
         world.spawn((camera, GlobalTransform::default()));
     }
 
@@ -3191,6 +3200,12 @@ mod subnet_window_runtime {
                 .init_resource::<crate::play::input::wiring::SelectedEdge>();
             c.world
                 .init_resource::<crate::play::input::wiring::LinkHint>();
+            c.world
+                .init_resource::<crate::play::ui::sim_section::SimOverrideTarget>();
+            c.world
+                .init_resource::<crate::play::ui::sim_section::TrafficInput>();
+            c.world
+                .init_resource::<crate::play::ui::sim_section::TokenInput>();
             c.move_to(city::cell_to_world(TO));
             match when {
                 "下りている" => c.release(),

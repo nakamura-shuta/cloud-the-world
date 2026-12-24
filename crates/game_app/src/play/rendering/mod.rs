@@ -6,5 +6,6 @@ pub mod buildings;
 pub mod drop_label;
 pub mod enclosure_labels;
 pub mod enclosures;
+pub mod entrance_marks;
 pub mod ground;
 pub mod traffic;

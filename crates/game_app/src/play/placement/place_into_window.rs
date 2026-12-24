@@ -138,7 +138,7 @@ pub fn open(
     dialog: &mut FrontDialog,
     pending: &mut PendingSubnetWindow,
     // 開くたびに空にする——答えが出たときにしか消さないと、`expire` で閉じた窓の選択が次に開いた
-    // 窓へ残り、何も触っていないのに「この Subnet で作る」が押せる
+    // 窓へ残り、何も触っていないのに確定が押せる
     picked: &mut Picks,
     p: PendingPlacement,
 ) {
@@ -330,6 +330,7 @@ impl MovingInto {
             groups: &self.groups,
             security_groups: &self.security_groups,
             shape: self.shape,
+            moving: true,
         }
     }
 }
@@ -363,13 +364,15 @@ pub fn open_move_into(
 /// 窓が描くのに要るものだけ。
 ///
 /// 描画は配置と移動で共有する（利用者指定）が荷物は別なので、窓が見るぶんだけをここへ写して渡す。
-/// `service` や `node` は入れない——窓は「どちらの用事か」を知らない。
+/// `service` や `node` は入れない——書き込みは窓の外で、用事ごとに別の入口が行う。
 pub struct Choice<'a> {
     pub vpc: &'a LogicalId,
     pub subnets: &'a [LogicalId],
     pub groups: &'a [LogicalId],
     pub security_groups: &'a [LogicalId],
     pub shape: Option<iac_core::subnet_move::ManySubnets>,
+    /// 移す用事か。ボタンの字と、移すときに意味の無いボタンを出さないためだけに使う
+    pub moving: bool,
 }
 
 impl PendingPlacement {
@@ -381,6 +384,7 @@ impl PendingPlacement {
             groups: &self.groups,
             security_groups: &self.security_groups,
             shape: self.shape,
+            moving: false,
         }
     }
 }
@@ -409,7 +413,7 @@ pub fn window(
         } else if let Some(iac_core::subnet_move::ManySubnets::ViaGroup { .. }) = p.shape {
             // 複数選ぶ種類（RDS・docs/52 §3.2）——Group を作るか、既存を選ぶ
             if !p.groups.is_empty() {
-                ui.label("既存の Group を選ぶ");
+                ui.label("既存の DB サブネットグループを使う");
                 for g in p.groups {
                     if ui.button(g.as_str()).clicked() {
                         answer = Answer::ExistingGroup(g.clone());
@@ -417,7 +421,7 @@ pub fn window(
                 }
                 ui.separator();
             }
-            ui.label("Subnet を選んで Group を作る");
+            ui.label("Subnet を選んで DB サブネットグループを作る");
             // `ViaGroup` に固定上限は無い（`max_subnets()` が `None`）
             if let PickState::Full { max } = pick_list(
                 ui,
@@ -432,7 +436,10 @@ pub fn window(
             ui.weak(AZ_NOT_CHECKED);
             let ready = !picked.subnets.is_empty();
             if ui
-                .add_enabled(ready, egui::Button::new("この Subnet で作る"))
+                .add_enabled(
+                    ready,
+                    egui::Button::new("選んだ Subnet でグループを作って配置"),
+                )
                 .clicked()
             {
                 answer = Answer::NewGroup(picked.subnets.iter().cloned().collect());
@@ -500,11 +507,18 @@ pub fn window(
         ui.add_space(8.0);
         ui.separator();
         ui.horizontal(|ui| {
-            // 選んだのだから契約に反しない（docs/33 §2.4）。ただし既定にはしない
-            if ui.button("どこにも入れない").clicked() {
+            // 選んだのだから契約に反しない（docs/33 §2.4）。ただし既定にはしない。
+            // 移すときは出さない——押しても何も変わらない（`apply_move_answer`）
+            if !p.moving && ui.button("Subnet を指定せず配置").clicked() {
                 answer = Answer::Nowhere;
             }
-            if ui.button("取消").clicked() {
+            // `取消` だけでは、置いたものを消すのか、置くのをやめるのかが読めない
+            let give_up = if p.moving {
+                "移動をやめる"
+            } else {
+                "配置をやめる"
+            };
+            if ui.button(give_up).clicked() {
                 answer = Answer::Cancel;
             }
         });

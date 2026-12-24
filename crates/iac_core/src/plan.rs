@@ -904,12 +904,15 @@ pub fn plan_import(props: &IaCProperties, catalog: &Catalog) -> Result<ImportPla
         // 正本をそのまま辿る。件数も順序もここで決まるので、取りこぼし・二重数えが構造として起こらない
         entries: props
             .iter()
-            .map(|(id, res)| plan_one(id, res, catalog))
+            .map(|(id, res)| plan_resource(id, res, catalog))
             .collect(),
     })
 }
 
-fn plan_one(id: &LogicalId, res: &IaCResource, catalog: &Catalog) -> PlannedResource {
+/// 1つのリソースの計画。選んだ建物だけを毎フレーム引く呼び手のためのもので、中身は [`plan_import`] と同じ。
+///
+/// カタログのプロバイダは見ない（食い違いを止めるのは [`plan_import`]）。
+pub fn plan_resource(id: &LogicalId, res: &IaCResource, catalog: &Catalog) -> PlannedResource {
     // 自前で `PRIMARY_RESOURCES` を走査しない。`PROVIDER` が定数なので、ここでプロバイダ鍵を
     // 落としても試せない。引き方は `relation` の1か所に置き、あちらで検証する
     let primary = relation::primary_service_of(PROVIDER, &res.cfn_type);

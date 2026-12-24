@@ -30,6 +30,8 @@ use crate::iac::import::ImportReport;
 use crate::iac::import_pipeline::{Existing, import_file};
 use crate::play::design::city::{GRID_H, GRID_W};
 use crate::play::design::document::IaCState;
+use crate::play::ui::windows::confirm::{ReplaceBoard, ReplaceGuard};
+use crate::play::ui::windows::save::SandboxSaveState;
 use crate::play::{BoardReplaced, Phase};
 
 /// いま受け皿を出しているか（＝取り込み節を開いているか）。
@@ -127,13 +129,13 @@ pub fn summarize(
     if let Some(merge) = merge {
         if !merge.added.is_empty() {
             out.push((
-                format!("正本へ足した {}件", merge.added.len()),
+                format!("設計図へ足した {}件", merge.added.len()),
                 merge.added.iter().map(|id| id.to_string()).collect(),
             ));
         }
         if !merge.identical.is_empty() {
             out.push((
-                format!("正本に同じものが在った {}件", merge.identical.len()),
+                format!("設計図に同じものがあった {}件", merge.identical.len()),
                 merge.identical.iter().map(|id| id.to_string()).collect(),
             ));
         }
@@ -145,7 +147,7 @@ pub fn summarize(
             report
                 .placed
                 .iter()
-                .map(|(node, id)| format!("{id} → ノード{}", node.0))
+                .map(|(node, id)| format!("{id} → 建物 {}番", node.0))
                 .collect(),
         ));
     }
@@ -155,7 +157,7 @@ pub fn summarize(
             report
                 .already_placed
                 .iter()
-                .map(|(node, id)| format!("{id} → ノード{}", node.0))
+                .map(|(node, id)| format!("{id} → 建物 {}番", node.0))
                 .collect(),
         ));
     }
@@ -214,14 +216,14 @@ pub fn summarize(
     if !report.unwired_stale.is_empty() {
         out.push((
             format!(
-                "正本から消えたので撤去した線 {}本",
+                "設計図から消えたので外した線 {}本",
                 report.unwired_stale.len()
             ),
             report
                 .unwired_stale
                 .iter()
                 // 手で引いた線はここに来ない——そう書かないと「自分が引いた線も消えるのか」と読まれる
-                .map(|e| format!("{}（正本から導いた線）", e.label()))
+                .map(|e| format!("{}（設計図の参照から引いた線）", e.label()))
                 .collect(),
         ));
     }
@@ -250,7 +252,7 @@ pub fn summarize(
             // 見出しは中立にする——「食い違う」は3つの理由のうち1つだけで、`NotOnTheBoard`（盤面の外）と
             // `Unreadable`（読めない）は誤りではない。理由は各行が言う（`ProtocolProblem` の3分岐）
             format!(
-                "線にできなかった購読 {}件（正本には残ります）",
+                "線にできなかった購読 {}件（設計図には残ります）",
                 report.mismatched_protocols.len()
             ),
             report
@@ -266,7 +268,7 @@ pub fn summarize(
                             "Protocol: {protocol} は {expects_cfn_type} を指すはずが {actual_cfn_type} でした"
                         ),
                         iac_core::ProtocolProblem::NotOnTheBoard { protocol } => {
-                            format!("Protocol: {protocol} は盤面で受けられません（正本は残ります）")
+                            format!("Protocol: {protocol} は盤面で受けられません（設計図には残ります）")
                         }
                         iac_core::ProtocolProblem::Unreadable => {
                             "Protocol が参照なので照合できません".to_string()
@@ -280,7 +282,7 @@ pub fn summarize(
     if !losses.secrets_dropped.is_empty() {
         out.push((
             format!(
-                "× 秘密の本文を{}件落としました（書き出しは止まります）",
+                "× 機密値を{}件除外しました（書き出せなくなります）",
                 losses.secrets_dropped.len()
             ),
             losses
@@ -424,6 +426,8 @@ pub fn panel(ui: &mut egui::Ui, import: &mut ImportUi, state: &IaCState) {
             }
             Some(Err(e)) => {
                 ui.colored_label(egui::Color32::from_rgb(220, 90, 90), e.to_string());
+                // 失敗すると盤面を作り直さない（`run_import`）——壊したかもしれない、と思わせない
+                ui.label("盤面は変更されていません。");
             }
             Some(Ok(report)) => {
                 // 終わったことを言う（明細だけだと、あと一手要るのかが読めない）。判断は `summarize` に置き、
@@ -468,12 +472,21 @@ pub fn run_import(
     mut replaced: BoardReplaced,
     // 受けなかったドロップを黙って捨てない（docs/50 §4.4 C-3）
     mut notices: ResMut<crate::play::diagnostics::notice::Notices>,
+    save: Res<SandboxSaveState>,
+    mut guard: ReplaceGuard,
 ) {
     // サンドボックスの設計フェーズだけ——ミッションで走らせると作者の初期構成が消える
     let in_sandbox_design = source.is_sandbox() && *phase.get() == Phase::Design;
     // 落とされたファイルは必ず読み切る（読まないとイベントが溜まる）。要求にするのは節を開いているときだけ
     let accept = drop_is_accepted(accepting.0, in_sandbox_design);
     let mut requested = path_input.requested.take();
+    let confirmed = match guard.take_confirmed(|what| matches!(what, ReplaceBoard::Import(_))) {
+        Some(ReplaceBoard::Import(path)) => {
+            requested = Some(path);
+            true
+        }
+        _ => false,
+    };
     let mut refused = 0usize;
     for event in dropped.read() {
         if let FileDragAndDrop::DroppedFile { path_buf, .. } = event {
@@ -492,7 +505,7 @@ pub fn run_import(
             crate::play::diagnostics::notice::Topic::Drop,
             crate::play::diagnostics::notice::NoticeStyle::Failure,
             if in_sandbox_design {
-                "取り込めませんでした（ファイルの窓で「取り込む」を開いている間だけ受けます）"
+                "まだ取り込んでいません。「ファイル」で「設計図を取り込む」を開き、もう一度ファイルをドロップしてください"
             } else {
                 "取り込めませんでした（サンドボックスの設計中だけ受けます）"
             },
@@ -536,6 +549,14 @@ pub fn run_import(
         // 取り込み直後に盤面へ出ない
         &write.overrides,
     );
+    // 足す取り込みは、いまの盤面を残すので訊かない
+    if result.is_ok()
+        && !merging
+        && !confirmed
+        && guard.asks(save.unsaved, ReplaceBoard::Import(path.clone()))
+    {
+        return;
+    }
     // 中身の指紋も残す（docs/17 §9.6）——セーブから戻すとき、元ファイルが変わっていたら黙って復元しないため
     let entry = std::fs::read(&path)
         .ok()
@@ -577,8 +598,13 @@ pub fn run_recover(
     mut write: crate::play::project::ProjectWrite,
     mut last: ResMut<crate::play::ui::windows::export::ExportState>,
     mut replaced: BoardReplaced,
+    save: Res<SandboxSaveState>,
+    mut guard: ReplaceGuard,
 ) {
-    if !std::mem::take(&mut input.recover_requested) {
+    let confirmed = guard
+        .take_confirmed(|what| matches!(what, ReplaceBoard::Recover))
+        .is_some();
+    if !std::mem::take(&mut input.recover_requested) && !confirmed {
         return;
     }
     // 取り込みと同じ場所でだけ（盤面を作り直すので）
@@ -605,6 +631,9 @@ pub fn run_recover(
         // （docs/25 §3 の掃除は置き換え取り込み）
         &write.overrides,
     );
+    if recovered.is_ok() && !confirmed && guard.asks(save.unsaved, ReplaceBoard::Recover) {
+        return;
+    }
     match recovered {
         Ok(imported) => {
             // 設計は Command が確定する（docs/59 §18.4）。選択と書き出しの結果は UI 状態なので呼び手に残す（§15.1）

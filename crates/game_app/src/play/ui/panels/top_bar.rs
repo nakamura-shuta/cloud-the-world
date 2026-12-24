@@ -10,7 +10,7 @@
 
 use bevy_egui::egui;
 use bevy_egui::egui::{Ui, UiBuilder};
-use sim_core::Catalog;
+use sim_core::{Catalog, TickReport};
 use std::collections::BTreeSet;
 
 use crate::play::design::city::CityGraph;
@@ -26,7 +26,7 @@ use crate::screens::settings::gear_clicked;
 const PRIMARY_WIDTH: f32 = 120.0;
 const SPEED_WIDTH: f32 = 88.0;
 const CLOCK_WIDTH: f32 = 56.0;
-const ABORT_WIDTH: f32 = 60.0;
+const ABORT_WIDTH: f32 = 130.0;
 const ARRANGE_WIDTH: f32 = 232.0;
 
 /// 幅を先に取ってから中身を描く。空でも同じ幅を占める——出たり消えたりする区画
@@ -53,12 +53,45 @@ pub(crate) struct TopBar {
     pub(crate) go_missions: bool,
     /// 概要（リージョンを並べる層）へ出る
     pub(crate) go_overview: bool,
+    /// 見る地域を切り替えた（建物は動かないことを報せに出す）
+    pub(crate) switched_region: bool,
     /// 整列の操作（docs/72 §11）
     pub(crate) arrange: Option<Arrange>,
     /// 設定の窓を開く（前面の窓は `FrontDialog` が1つで持つ）
     pub(crate) open_settings: bool,
     /// バーが覆った矩形（盤面の当たり判定から除くために呼び側が記録する）
     pub(crate) rect: egui::Rect,
+}
+
+/// いまの1秒あたりの量を1行で（docs/25 §5）。
+///
+/// - 同じ単位のものだけを ／ で並べ、件数の「処理待ち」は離す。
+/// - `admitted` は出さない（全体の系列としては実装に無く、引き算で捏造すると、どこで失われたのかが
+///   読めなくなる）。要求は注入の定義から来た値で、盤面の遍歴の合計ではない。
+/// - 起きていないことは書かない——常に「門で停止 0」が出ると、本当に出たときに気付けない。
+fn flow_line(r: &TickReport) -> String {
+    // 引き算の残りは負の 0 や、丸めると 0 になる負の数になる——「-0」と出さない
+    let n = |v: f64| crate::play::simulation::observed::count(v);
+    let some = |v: f64| v >= 0.5;
+    let mut s = format!("毎秒  要求 {}", n(r.requested_rps));
+    if some(r.injected_rps) {
+        s.push_str(&format!("（うち入口 {}）", n(r.injected_rps)));
+    }
+    s.push_str(&format!(
+        " ／ 処理 {} ／ あふれ {}",
+        n(r.served_rps),
+        n(r.dropped_rps)
+    ));
+    if some(r.blocked_rps) {
+        s.push_str(&format!(" ／ 門で停止 {}", n(r.blocked_rps)));
+    }
+    if some(r.throttled_rps) {
+        s.push_str(&format!(" ／ 上限で拒否 {}", n(r.throttled_rps)));
+    }
+    if some(r.backlog_total) {
+        s.push_str(&format!(" 　 処理待ち {}件", n(r.backlog_total)));
+    }
+    s
 }
 
 /// 上部バーを描く。
@@ -80,6 +113,7 @@ pub(crate) fn top_bar(
         command: None,
         go_missions: false,
         go_overview: false,
+        switched_region: false,
         arrange: None,
         open_settings: false,
         rect: egui::Rect::NOTHING,
@@ -119,14 +153,18 @@ pub(crate) fn top_bar(
                     if let Some(speed) = bar.speed {
                         // 意味の名前（`x5` が `x10` になっても同じ ID）
                         for (name, fast) in [("normal", false), ("fast", true)] {
-                            let label = format!("x{}", crate::play::simulation::run::speed_multiplier(fast));
+                            let label = format!(
+                                "x{}",
+                                crate::play::simulation::run::speed_multiplier(fast)
+                            );
                             // キー（`TAB`）をホバーで言う（docs/50 §4.4 C-15）
                             let hit = ui
                                 .push_id(name, |ui| ui.selectable_label(speed.fast == fast, label))
                                 .inner
                                 .on_hover_text("TAB でも切り替えられます");
                             if hit.clicked() {
-                                out.command = Some(crate::play::input::controls::Command::SetFast(fast));
+                                out.command =
+                                    Some(crate::play::input::controls::Command::SetFast(fast));
                             }
                         }
                     }
@@ -145,8 +183,8 @@ pub(crate) fn top_bar(
                     // キー（`ESC`）をホバーで言う（docs/50 §4.4 C-15）
                     if bar.abort
                         && ui
-                            .button("中断")
-                            .on_hover_text("ESC でも中断できます（設計へ戻ります）")
+                            .button("実行を終えて設計へ")
+                            .on_hover_text("ESC でも戻れます。この回の計算は途中で終わります")
                             .clicked()
                     {
                         out.command = Some(crate::play::input::controls::Command::BackToDesign);
@@ -170,7 +208,7 @@ pub(crate) fn top_bar(
                 };
                 let mut picked = here.clone();
                 ui.push_id("bar_region", |ui| {
-                    ui.label("いまの地域");
+                    ui.label("表示・配置先");
                     egui::ComboBox::from_id_salt("current_region")
                         .selected_text(region_label(catalog, here))
                         .width(REGION_PICK_WIDTH)
@@ -188,8 +226,8 @@ pub(crate) fn top_bar(
                         })
                         .response
                         .on_hover_text(
-                            "見る地域を切り替えます（このゲームで扱えるリージョン）\n\
-                             ※ 建物は移りません——それぞれの地域にそのまま残ります\n\
+                            "見る地域と、次に建物を置く地域を切り替えます\n\
+                             ※ 既存の建物は移動しません\n\
                              ※ VPC と Subnet は全体で1組です（建物を置いた地域に属します）",
                         );
                 });
@@ -199,6 +237,7 @@ pub(crate) fn top_bar(
                         crate::play::rendering::board_view::synced(view, &picked, true);
                     *view = next_view;
                     *place_region = next_place;
+                    out.switched_region = true;
                 }
             }
             ui.push_id("bar_arrange", |ui| {
@@ -214,7 +253,7 @@ pub(crate) fn top_bar(
                     if can_restore
                         && ui
                             .button("整列前に戻す")
-                            .on_hover_text("1回だけ戻せます。並べた後に何か動かすと、戻せなくなります")
+                            .on_hover_text("建物を動かす前なら1回戻せます")
                             .clicked()
                     {
                         out.arrange = Some(Arrange::Restore);
@@ -229,7 +268,10 @@ pub(crate) fn top_bar(
                         *view,
                         crate::play::rendering::board_view::BoardView::Overview
                     )
-                    && ui.button("◀ 全体").on_hover_text("リージョンを並べて見る").clicked()
+                    && ui
+                        .button("◀ 全体")
+                        .on_hover_text("リージョンを並べて見る")
+                        .clicked()
                 {
                     out.go_overview = true;
                 }
@@ -247,28 +289,12 @@ pub(crate) fn top_bar(
             if let Some(s) = sim
                 && let Some(r) = &s.last
             {
-                // 統合リクエストの系列（docs/25 §5）——`requested / served / blocked / throttled / dropped(残差)`。
-                // `admitted` は出さない（全体の系列としては実装に無く、引き算で捏造すると、
-                // どこで失われたのかが読めなくなる）。
-                //
-                // `requested` は注入の定義から来た値で、盤面の遍歴の合計ではない。入口ぶんは `+in` として
-                // 別に添える（「50 入れたら 50 増えた」を引き算なしで確かめる）。
-                // 系列名は英字のまま残し（docs/50 §4.2.1 の例外）、読み方はホバーで言う（docs/50 §4.4 C-11）
-                ui.weak(format!(
-                    "req {:>4.0} (+in {:>4.0})  served {:>4.0}  drop {:>4.0}  blk {:>4.0}  thr {:>4.0}  q {:>5.0}",
-                    r.requested_rps,
-                    r.injected_rps,
-                    r.served_rps,
-                    r.dropped_rps,
-                    r.blocked_rps,
-                    r.throttled_rps,
-                    r.backlog_total
-                ))
-                .on_hover_text(
-                    "req = 求められた量（+in はそのうち入口から入れたぶん）\n\
-                     served = さばけた量／drop = あふれて捨てた量\n\
-                     blk = 門で止まった量／thr = 枠が足りず待たされた量\n\
-                     q = キューにたまっている件数（rps ではありません）",
+                ui.weak(flow_line(r)).on_hover_text(
+                    "要求 = 届いた量（うち入口 = 盤面の入口から入れたぶん）\n\
+                     処理 = 応答を返せた量／あふれ = 処理しきれず失った量\n\
+                     門で停止 = 閉じた門で止まった量／上限で拒否 = 同時実行数の上限で断られた量\n\
+                     処理待ち = キューに残っている件数（毎秒の量ではありません）\n\
+                     略号: req / +in / served / drop / blk / thr / q",
                 );
             }
             // 実物では作れない構成では走らせない（docs/19 §2）ので、止まっている理由を出す。
@@ -319,7 +345,7 @@ mod tests {
                 ..Default::default()
             };
             let mut out = None;
-            let full = ctx.run_ui(input, |ctx| {
+            let mut full = ctx.run_ui(input, |ctx| {
                 let mut root = Ui::new(
                     ctx.clone(),
                     "viewport".into(),
@@ -331,6 +357,7 @@ mod tests {
                     &mut root, &bar, None, &city, &catalog, &regions, true, view, place, None,
                 ));
             });
+            full.textures_delta.clear();
             (out.expect("描いた"), full)
         };
         let (_, full) = draw(Vec::new(), &mut view, &mut place);

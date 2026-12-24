@@ -87,6 +87,19 @@ pub struct CostLine {
     pub component_id: String,
     pub amount_usd: f64,
 }
+/// 入口1つに注いだ量と、それを受けた建物の上限。
+///
+/// 2つを組で返す——設定値（倍率を掛ける前）と利用率（掛けた後）を画面で組み合わせると、
+/// 「余力がある」と「上限を超えた」が同じ建物に出る。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryFlow {
+    pub node: NodeId,
+    /// 倍率を掛けた後の量（毎秒）
+    pub rps: f64,
+    /// この tick の計算に使った上限（毎秒）。台数とジョブの負荷を織り込んだ値で、
+    /// `NodeStat::units`（この tick の結果で増減した後の台数）とは時点が違う
+    pub limit_rps: f64,
+}
 /// 1 tick（=シミュレーション1分）の観測結果。レンダラはこれだけ見れば描画できる。
 #[derive(Debug, Clone)]
 pub struct TickReport {
@@ -161,6 +174,11 @@ pub struct TickReport {
     /// 軸別の超過量を単一の rps へ換算できないため。画面用のバーは
     /// 「超過量 ÷ その軸の容量」で軸ごとに導出する
     pub job_overflow: Vec<(NodeId, AxisValues)>,
+    /// この tick に掛かっていた倍率（`LoadScale`）。画面が別に引くと、一時停止中に倍率を
+    /// 変えたとき、計算に使っていない倍率を出す
+    pub load_factor: f64,
+    /// 入口ごとに注いだ量（`NodeId` 昇順とは限らない。合計は `injected_rps`）
+    pub entry_flows: Vec<EntryFlow>,
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct SimSummary {

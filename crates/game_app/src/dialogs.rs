@@ -43,6 +43,8 @@ pub enum FrontWindow {
     ConfirmRestoreNetwork,
     /// 未保存のまま遊びを離れる確認。
     ConfirmLeave,
+    /// 未保存のまま盤面を丸ごと置き換える確認（読み込み・取り込み・読み直し）。
+    ConfirmReplace,
     /// 盤面内の検索（docs/65）。探している最中に確認の窓が出ると、どちらに答えているのか
     /// 分からなくなるので、他の窓と同じく一度に1つ。
     Search,

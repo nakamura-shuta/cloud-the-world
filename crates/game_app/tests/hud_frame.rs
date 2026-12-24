@@ -52,7 +52,12 @@ impl Hud {
 
     /// ミッションへ入った直後の HUD（1600×900）。試験では目次が空なので、埋め込みの M1 に入る
     pub fn mission() -> Self {
-        Self::enter(game_app::content::PlaySource::Mission, 1600.0, 900.0)
+        Self::mission_sized(1600.0, 900.0)
+    }
+
+    /// 画面の大きさを指定してミッションへ入る
+    pub fn mission_sized(width: f32, height: f32) -> Self {
+        Self::enter(game_app::content::PlaySource::Mission, width, height)
     }
 
     fn enter(source: game_app::content::PlaySource, width: f32, height: f32) -> Self {
@@ -137,7 +142,8 @@ impl Hud {
         for _ in 0..4 {
             self.ctx.begin_pass(input.take());
             self.app.world_mut().run_schedule(EguiPrimaryContextPass);
-            let out = self.ctx.end_pass();
+            let mut out = self.ctx.end_pass();
+            out.textures_delta.clear();
             let again = out.platform_output.requested_discard();
             last = Some(out);
             if !again {
@@ -272,6 +278,15 @@ impl Hud {
     /// 折りたたみの見出し `label` の左の三角を押す（開く・畳む）
     pub fn toggle(&mut self, label: &str) {
         let head = self.must_show(label).rect;
+        self.click_at(egui::pos2(head.min.x - 7.0, head.center().y));
+    }
+
+    /// 字がちょうど `label` の見出しを開け閉めする（同じ語を含む釦が別の所に在るとき）
+    pub fn toggle_exact(&mut self, label: &str) {
+        let head = (self.drawn().into_iter())
+            .find(|d| d.text == label)
+            .unwrap_or_else(|| panic!("見出し「{label}」が無い: {:?}", self.texts()))
+            .rect;
         self.click_at(egui::pos2(head.min.x - 7.0, head.center().y));
     }
 
@@ -420,7 +435,7 @@ fn the_hud_draws_in_a_headless_frame() {
             .fonts_mut(|f| f.has_glyphs(&egui::FontId::proportional(14.0), "絞り込み未保存")),
         "日本語の字が描けない——本番のフォントが当たっていない"
     );
-    for label in ["▶ 実行", "ファイル", "サービス", "USERS"] {
+    for label in ["▶ 実行", "ファイル", "サービス", "リクエスト元  "] {
         assert!(
             hud.is_visible(label),
             "「{label}」が見えない: {:?}",

@@ -18,18 +18,18 @@ use bevy_egui::egui;
 
 use crate::dialogs::{FrontDialog, FrontWindow};
 
-/// ボタンの字。未保存のときだけ `●` を足す（docs/26 §3.3・決定2）。
+/// ボタンの字。未保存のときだけ、そう書く（docs/26 §3.3・決定2）。
 ///
-/// 色だけに依存しない——点そのものを字として出す（色覚や画面の設定で消える印は、無いのと同じ）。
+/// 色にも記号にも頼らない——`●` だけでは、何の印かをホバーするまで読めなかった。
 pub fn button_label(unsaved: bool) -> &'static str {
     if unsaved {
-        "ファイル ●"
+        "ファイル（未保存）"
     } else {
         "ファイル"
     }
 }
 
-/// ホバーで出す説明。点の意味はどこかに書かないと伝わらない。
+/// ホバーで出す説明。
 pub fn button_hover(unsaved: bool) -> &'static str {
     if unsaved {
         "未保存の変更があります"
@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn the_unsaved_mark_is_a_character_not_a_colour() {
         assert_eq!(button_label(false), "ファイル");
-        assert_eq!(button_label(true), "ファイル ●");
+        assert_eq!(button_label(true), "ファイル（未保存）");
         // 字が違うので、色を一切見なくても区別が付く
         assert_ne!(button_label(true), button_label(false));
     }

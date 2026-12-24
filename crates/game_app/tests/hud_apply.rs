@@ -158,7 +158,7 @@ fn the_remove_button_asks_then_removes_the_building_and_its_resource() {
             .is_open(FrontWindow::ConfirmRemove),
         "正本を持つ建物を訊かずに消そうとした"
     );
-    hud.must_show("を取り外しますか？");
+    hud.must_show("を設計図から削除しますか？");
     assert!(
         hud.world()
             .resource::<CityGraph>()
@@ -172,7 +172,7 @@ fn the_remove_button_asks_then_removes_the_building_and_its_resource() {
         "訊いている間に正本から消えた"
     );
 
-    hud.click_exact("取り外す");
+    hud.click_exact("設計図から削除");
     assert!(
         hud.world()
             .resource::<CityGraph>()
@@ -452,7 +452,7 @@ fn the_variant_summary_is_shown_and_changes_nothing() {
     let mut hud = imported();
     let node = hud.node_of("Web1");
     hud.select(Some(node));
-    let summary = in_right(&hud, |t| t.contains(" rps  ")).rect;
+    let summary = in_right(&hud, |t| t.starts_with("処理能力の目安 ")).rect;
     let before = hud.texts();
     let variant = |hud: &Hud| {
         hud.world()
@@ -571,7 +571,7 @@ fn an_override_retypes_the_building_but_not_the_document_and_clears_back() {
     let mut hud = imported();
     let node = hud.node_of("Web1");
     hud.select(Some(node));
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     hud.click_exact("m5.large");
 
     assert_eq!(
@@ -589,11 +589,11 @@ fn an_override_retypes_the_building_but_not_the_document_and_clears_back() {
         "上書きが正本（書き出すもの）を書き換えた"
     );
 
-    hud.click_exact("導出に戻す");
+    hud.click_exact("設計図の値を使う");
     assert_eq!(
         declared(&hud, "Web1"),
         None,
-        "「導出に戻す」で上書きが消えない"
+        "「設計図の値を使う」で上書きが消えない"
     );
     assert_eq!(
         board_variant(&hud, node),
@@ -613,17 +613,17 @@ fn an_override_brings_a_building_and_withdraws_it_and_the_board_still_saves() {
         "前提: Batch1 は建物にならない型"
     );
 
-    hud.click("Batch1 の SIMULATION 上書き…");
+    hud.click("Batch1 の予測に使うタイプを選ぶ…");
     hud.click_exact("m5.large");
     let node = owner_of(&hud, "Batch1").expect("上書きで建物が出ない");
     assert_eq!(board_variant(&hud, node), "m5.large");
     hud.click_exact("閉じる");
 
     hud.select(Some(node));
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     // 押して離したそのフレームで見る——HUD は次のフレームで盤面に無い選択を掃除するので、
     // 描き直してから見ると「降ろした側が選択を外さない」を見逃す
-    let back = in_right(&hud, |t| t == "導出に戻す").rect.center();
+    let back = in_right(&hud, |t| t == "設計図の値を使う").rect.center();
     press_and_release(&mut hud, back);
     assert_eq!(selected(&hud), None, "降りた建物を選んだまま");
     hud.settle();
@@ -666,7 +666,7 @@ fn an_override_brings_a_building_and_withdraws_it_and_the_board_still_saves() {
 // =============================================================================
 
 /// 名前の札と同じ段の、右にある入力欄（中身があってもなくても）
-fn field_right_of(hud: &Hud, label: &str) -> egui::Rect {
+pub(crate) fn field_right_of(hud: &Hud, label: &str) -> egui::Rect {
     let row = in_right(hud, |t| t == label).rect;
     hud.drawn()
         .into_iter()
@@ -677,7 +677,7 @@ fn field_right_of(hud: &Hud, label: &str) -> egui::Rect {
 }
 
 /// 欄を全部選んで打ち直す（確定はしない）
-fn overwrite(hud: &mut Hud, field: egui::Rect, text: &str) {
+pub(crate) fn overwrite(hud: &mut Hud, field: egui::Rect, text: &str) {
     hud.click_at(field.center());
     hud.frame(vec![egui::Event::Key {
         key: egui::Key::A,
@@ -710,7 +710,7 @@ fn in_sim(hud: &Hud, id: NodeId) -> sim_core::Node {
         .clone()
 }
 
-fn on_board(hud: &Hud, id: NodeId) -> sim_core::Node {
+pub(crate) fn on_board(hud: &Hud, id: NodeId) -> sim_core::Node {
     hud.world()
         .resource::<CityGraph>()
         .graph
@@ -720,7 +720,7 @@ fn on_board(hud: &Hud, id: NodeId) -> sim_core::Node {
 }
 
 /// 名前の札と同じ段の、右にある入力欄の字
-fn field_text_right_of(hud: &Hud, label: &str) -> String {
+pub(crate) fn field_text_right_of(hud: &Hud, label: &str) -> String {
     let row = in_right(hud, |t| t == label).rect;
     hud.drawn()
         .into_iter()
@@ -783,13 +783,13 @@ fn the_entrance_set_while_paused_reaches_the_running_simulation() {
     run_and_pause(&mut hud);
     hud.select(Some(alb));
     hud.toggle("想定の入口");
-    let field = field_right_of(&hud, "rps");
+    let field = field_right_of(&hud, "毎秒のリクエスト数");
     overwrite(&mut hud, field, "77");
-    hud.click_exact("入口にする");
+    hud.click_exact("入力を上乗せ");
 
     let board = on_board(&hud, alb).traffic.map(|t| t.rps);
     let sim = in_sim(&hud, alb).traffic.map(|t| t.rps);
-    assert_eq!(board, Some(77.0), "「入口にする」で盤面に入らない");
+    assert_eq!(board, Some(77.0), "「入力を上乗せ」で盤面に入らない");
     assert_eq!(
         sim,
         Some(77.0),
@@ -890,14 +890,14 @@ fn the_demand_region_reaches_all_three_places() {
 // =============================================================================
 
 /// 同じフレームに決まった SIMULATION の操作を、全部当てる——トークン量の欄は
-/// フォーカスが外れたときに確定するので、「想定の型」の候補のクリックと同じフレームに
+/// フォーカスが外れたときに確定するので、「予測に使うタイプ」の候補のクリックと同じフレームに
 /// 2件決まる。1件しか当てないと、後ろが黙って消える
 #[test]
 fn two_simulation_edits_decided_in_one_frame_both_apply() {
     let mut hud = imported();
     let profile = hud.node_of("Profile1");
     hud.select(Some(profile));
-    hud.toggle("想定の型");
+    hud.toggle_exact("予測に使うタイプ");
     let field = field_right_of(&hud, "入力");
     overwrite(&mut hud, field, "900");
     let at = in_right(&hud, |t| t == "standard").rect.center();
@@ -993,7 +993,7 @@ fn a_network_operation_reaches_the_document_after_the_confirmation() {
 #[test]
 fn the_default_network_comes_back_after_the_confirmation() {
     let private = LogicalId::parse(game_app::iac::author::SANDBOX_PRIVATE_SUBNET).expect("論理ID");
-    for (button, back) in [("戻す", true), ("取消", false)] {
+    for (button, back) in [("追加する", true), ("取消", false)] {
         let mut hud = Hud::sandbox();
         assert!(
             hud.world()
@@ -1011,7 +1011,7 @@ fn the_default_network_comes_back_after_the_confirmation() {
             .resources
             .remove(&private);
         hud.settle();
-        hud.click("既定ネットワークを戻す（1件）");
+        hud.click("不足しているネットワーク部品を追加（1件）");
         assert!(
             front_open(&hud, FrontWindow::ConfirmRestoreNetwork),
             "戻す前に訊いていない"
@@ -1161,7 +1161,7 @@ fn imported_under_a_mission_that_tunes_nothing() -> Hud {
 
 /// ミッションで型を変えさせない上書きは、当てずに報せる（docs/71 R2-4・R6-1h）。
 ///
-/// 画面では「想定の型」を止めているので押しては届かない——当てる系統の契約として、頼みごとへ直に積む
+/// 画面では「予測に使うタイプ」を止めているので押しては届かない——当てる系統の契約として、頼みごとへ直に積む
 #[test]
 fn a_refused_override_is_not_applied_and_is_told() {
     let mut hud = imported_under_a_mission_that_tunes_nothing();

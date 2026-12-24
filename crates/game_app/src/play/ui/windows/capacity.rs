@@ -15,8 +15,10 @@ use sim_core::NodeId;
 
 use crate::dialogs::FrontDialog;
 use crate::play::simulation::capacity::{
-    CapacityRow, EntryRow, Overview, Place, ProblemRow, Trouble, percent,
+    CapacityRow, EntryRow, Overview, Place, ProblemRow, Trouble,
 };
+use crate::play::simulation::observed::quantity;
+use crate::play::ui::inspector::load_text;
 
 /// 窓が開いているか。
 ///
@@ -31,9 +33,9 @@ pub struct CapacityWindow {
 /// 🔍 の隣に置く——どちらも「見るための道具」である。
 pub fn capacity_button(ui: &mut egui::Ui, dialog: &FrontDialog) -> bool {
     // 字はフォントに在るものだけ（番人 `the_ui_only_uses_glyphs_some_loaded_font_has` が見る）
-    ui.button("📊")
+    ui.button("📊 処理能力")
         .on_hover_text(
-            "処理能力: 入口の量・捌ける上限・詰まっているところを一覧します（⌘L / Ctrl+L）",
+            "どれだけ処理できるか: 入口の量・建物ごとの処理上限・詰まっているところを一覧します（⌘L / Ctrl+L）",
         )
         .clicked()
         && !dialog.any_open()
@@ -82,11 +84,13 @@ pub fn window(
 /// 入口——単位ごとに節を分ける（docs/66 §5 の決めること1。同じ表に並べると足し算したくなる）。
 fn entries_section(ui: &mut egui::Ui, ov: &Overview) {
     if let Some(rps) = ov.user_demand_rps {
-        ui.label(format!("利用者の需要（カーブ）  {rps:.0} rps"));
+        ui.label(format!("利用者の需要（カーブ）  {}件/秒", quantity(rps)));
     }
     if ov.entries.is_empty() {
         if ov.user_demand_rps.is_none() {
-            ui.weak("入口はまだ1つも設定されていません");
+            ui.weak(
+                "入力を上乗せした建物はありません（シナリオの需要は、盤面の「入口」の印の所に入ります）",
+            );
         }
         ui.separator();
         return;
@@ -101,28 +105,67 @@ fn entries_section(ui: &mut egui::Ui, ov: &Overview) {
     for unit in seen {
         ui.heading(format!("入口 — {unit}"));
         for e in ov.entries.iter().filter(|e| e.unit == unit) {
-            entry_row(ui, e);
+            entry_row(ui, e, ov.running);
         }
     }
     ui.separator();
 }
 
-fn entry_row(ui: &mut egui::Ui, e: &EntryRow) {
-    let headroom = if e.max > 0.0 {
-        percent(1.0 - (e.now / e.max).clamp(0.0, 1.0))
-    } else {
-        "-".to_owned()
-    };
+/// 設定値と計算した値を別の行・別の言葉で出す（2026-12-24 UI チェック 24）。
+fn entry_row(ui: &mut egui::Ui, e: &EntryRow, running: bool) {
+    let per_sec = |v: f64| format!("{}{}", quantity(v), e.unit);
     ui.horizontal(|ui| {
         ui.label(e.place.name.clone());
-        ui.weak(format!(
-            "{}  いま {:.0} ／ 上限 {:.0}  余力 {}",
-            e.kind, e.now, e.max, headroom
+        ui.weak(e.kind);
+    });
+    ui.indent(e.place.node, |ui| {
+        let Some(m) = &e.measured else {
+            ui.label(format!(
+                "基本の入力 {} ／ 処理上限 {}{}",
+                per_sec(e.base),
+                per_sec(e.max),
+                if running {
+                    "（まだ計算していません）"
+                } else {
+                    ""
+                }
+            ));
+            return;
+        };
+        ui.label(if m.outdated || m.factor == 1.0 {
+            format!("入力 {}", per_sec(m.input))
+        } else {
+            format!(
+                "基本の入力 {} × {}倍 → 入力 {}",
+                per_sec(e.base),
+                m.factor,
+                per_sec(m.input)
+            )
+        });
+        ui.label(format!(
+            "処理上限 {} ・ 建物の負荷 {}",
+            per_sec(m.limit),
+            load_text(m.load)
         ));
+        if let Some(over) = m.excess() {
+            ui.colored_label(
+                egui::Color32::from_rgb(255, 120, 90),
+                format!("⚠ 入力が処理上限を毎秒{}超えています", {
+                    let unit = e.unit.trim_end_matches("/秒");
+                    format!("{}{unit}", quantity(over))
+                }),
+            );
+        }
+        if m.outdated {
+            ui.weak(format!(
+                "基本の入力を {} に変えました。次の計算から反映します",
+                per_sec(e.base)
+            ));
+        }
     });
 }
 
-/// この構成が捌ける上限——設計中でも出る。
+/// 建物ごとの処理上限——設計中でも出る。
 fn capacities_section(
     ui: &mut egui::Ui,
     ov: &Overview,
@@ -132,7 +175,7 @@ fn capacities_section(
     if ov.capacities.is_empty() {
         return;
     }
-    ui.heading("この構成が捌ける上限");
+    ui.heading("建物ごとの処理上限");
     // 依存を書いておく（「負荷に依存しない」は誤り）
     ui.weak("カタログの容量と、設定した1件あたりの重さから出しています");
     for c in &ov.capacities {
@@ -144,23 +187,26 @@ fn capacities_section(
 fn capacity_row(ui: &mut egui::Ui, c: &CapacityRow, here: Option<&str>, go: &mut Option<NodeId>) {
     ui.horizontal(|ui| {
         ui.label(c.place.name.clone());
-        let axis = match c.axis {
-            Some(a) => format!(
-                "詰まる軸 {}",
-                crate::play::simulation::billing::axis_label(a)
-            ),
-            None => "詰まる軸 なし".to_owned(),
-        };
         // 台数が増えるなら、いまと最大の両方を出す（2026-09-04 利用者判断）——最大だけだと
         // 「上限は高いのに走り始めで詰まった」になり、いまだけだと見出しが嘘になる
         let line = match &c.grows {
-            None => format!("上限 {:.0} 件/秒", c.max),
+            None => format!("{}件/秒", quantity(c.max)),
             Some(g) => format!(
-                "いま {}台で {:.0} 件/秒 ・ 最大 {}台で {:.0} 件/秒",
-                g.units_now, c.max, g.units_max, g.max
+                "開始時 {}台で {}件/秒 ・ 最大 {}台で {}件/秒",
+                g.units_now,
+                quantity(c.max),
+                g.units_max,
+                quantity(g.max)
             ),
         };
-        ui.weak(format!("{line}  {axis}"));
+        ui.weak(line);
+        // 4軸とも同じなら言うことが無い
+        if let Some(a) = c.axis {
+            ui.weak(format!(
+                "処理能力を制限している要因: {}",
+                crate::play::simulation::billing::axis_label(a)
+            ));
+        }
         elsewhere(ui, &c.place, here);
         go_button(ui, &c.place, go);
     });
@@ -178,10 +224,10 @@ fn jobs_section(ui: &mut egui::Ui, ov: &Overview, here: Option<&str>, go: &mut O
             ui.label(j.place.name.clone());
             // 作者が書いた量と、いま流れている量を分けて出す（走らせていないときの「0 件/秒」は止まって見える）
             let now = match j.now_per_sec {
-                Some(r) => format!("  いま {r:.0} 件/秒"),
+                Some(r) => format!("  いま {}件/秒", quantity(r)),
                 None => String::new(),
             };
-            ui.weak(format!("{:.0} 件/分  {}{now}", j.per_min, j.when));
+            ui.weak(format!("{}件/分  {}{now}", quantity(j.per_min), j.when));
             elsewhere(ui, &j.place, here);
             go_button(ui, &j.place, go);
         });
@@ -216,17 +262,24 @@ fn problem_row(ui: &mut egui::Ui, p: &ProblemRow, here: Option<&str>, go: &mut O
                 ),
             ),
             Trouble::HighLoad { ratio, axis } => (
-                "⚠ 高負荷",
+                if *ratio > 1.0 {
+                    "⚠ 処理能力が不足しています"
+                } else {
+                    "⚠ 高負荷"
+                },
                 match axis {
                     Some(a) => format!(
-                        "{}（{}）",
-                        percent(*ratio),
+                        "{} 制限している要因: {}",
+                        load_text(*ratio),
                         crate::play::simulation::billing::axis_label(*a)
                     ),
-                    None => percent(*ratio),
+                    None => load_text(*ratio),
                 },
             ),
-            Trouble::NoFlow => ("⚠ 無流量", "線は在りますが、1件も流れていません".to_owned()),
+            Trouble::NoFlow => (
+                "⚠ 通信がありません",
+                "線はありますが、現在は通信がありません".to_owned(),
+            ),
         };
         ui.label(mark);
         ui.label(p.place.name.clone());

@@ -51,11 +51,8 @@ pub fn ui(
                     ui.separator();
                 }
                 // ウィジェット ID はミッション id で固定する（インデックス由来だと、並び順や
-                // 本数が変わったとき揺れる）。クリア済みは★、未クリアは空欄
-                let stars = match progress.stars_of(&entry.id) {
-                    Some(n) => format!("{}{}", "★".repeat(n as usize), "☆".repeat(3 - n as usize)),
-                    None => "   ".into(),
-                };
+                // 本数が変わったとき揺れる）
+                let stars = result_mark(progress.stars_of(&entry.id));
                 let response = ui.push_id(&entry.id, |ui| {
                     ui.add_sized(
                         [420.0, 30.0],
@@ -81,4 +78,24 @@ pub fn ui(
         });
     }
     Ok(())
+}
+
+/// 一覧の行の頭に付ける、これまでの結果。
+fn result_mark(stars: Option<u8>) -> String {
+    match stars {
+        Some(n) => format!("{}{}", "★".repeat(n as usize), "☆".repeat(3 - n as usize)),
+        None => "未クリア".into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// クリアしていない行は、空白ではなくそう言う（UI チェック 20）
+    #[test]
+    fn an_uncleared_mission_says_so() {
+        assert_eq!(result_mark(None), "未クリア");
+        assert_eq!(result_mark(Some(2)), "★★☆");
+    }
 }

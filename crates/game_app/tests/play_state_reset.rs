@@ -66,6 +66,8 @@ fn app_with_leftovers() -> App {
         .init_resource::<game_app::play::diagnostics::notice::Notices>()
         .init_resource::<game_app::play::ui::windows::confirm::PendingRemove>()
         .init_resource::<game_app::play::ui::windows::confirm::PendingLeave>()
+        .init_resource::<game_app::play::ui::windows::confirm::PendingReplace>()
+        .init_resource::<game_app::play::simulation::result::LastFinishedRun>()
         .init_resource::<game_app::play::placement::place_into_window::PendingSubnetWindow>()
         .init_resource::<game_app::play::placement::name_window::PendingName>()
         .init_resource::<game_app::play::placement::subnet_move_window::PendingSubnetMove>()
@@ -145,7 +147,7 @@ fn app_with_leftovers() -> App {
     {
         let mut ex = app.world_mut().resource_mut::<ExportPathInput>();
         ex.path = "/前回の保存先.json".into();
-        ex.overwrite_for = Some("/前回の保存先.json".into());
+        ex.overwrite_for = Some(("/前回の保存先.json".into(), Default::default()));
         ex.edited = true;
     }
     app.world_mut().resource_mut::<ExportState>().0 = Some(Err(
@@ -554,10 +556,16 @@ mod board_replacement {
         world.init_resource::<DropAccepting>();
         world.init_resource::<Messages<FileDragAndDrop>>();
         world.init_resource::<game_app::play::diagnostics::notice::Notices>();
+        world.init_resource::<game_app::play::ui::windows::save::SandboxSaveState>();
+        world.init_resource::<game_app::play::ui::windows::confirm::PendingReplace>();
+        world.init_resource::<game_app::dialogs::FrontDialog>();
         world.init_resource::<ExportPathInput>();
         world.init_resource::<ExportState>();
         world.init_resource::<DragState>();
         world.init_resource::<game_app::play::rendering::board_view::BoardProjection>();
+        world.init_resource::<game_app::play::ui::sim_section::SimOverrideTarget>();
+        world.init_resource::<game_app::play::ui::sim_section::TrafficInput>();
+        world.init_resource::<game_app::play::ui::sim_section::TokenInput>();
         world.init_resource::<SelectedService>();
         world.init_resource::<game_app::play::input::wiring::LinkHint>();
         world.insert_resource(SelectedNode(Some(NodeId(7))));
@@ -857,7 +865,7 @@ fn failed_import(
         &mut Default::default(),
         Err(game_app::iac::import_pipeline::ImportFlowError::Read {
             path: "/よめない.json".into(),
-            detail: "無い".into(),
+            kind: std::io::ErrorKind::NotFound,
         }),
         Some(game_app::persistence::sandbox::ImportedFrom {
             path: "/よめない.json".into(),
@@ -1342,6 +1350,18 @@ mod transient_ui {
         assert!(
             !app.world().resource::<PendingLeave>().0,
             "⚠️ **退出の確認が残っている**"
+        );
+
+        // 「続ける」と答えた後のまま残ると、入り直した盤面が置き換わる
+        use game_app::play::ui::windows::confirm::{PendingReplace, ReplaceBoard};
+        let mut app = app_with_leftovers();
+        *app.world_mut().resource_mut::<PendingReplace>() =
+            PendingReplace::Confirmed(ReplaceBoard::Load);
+        enter_game(&mut app);
+        assert_eq!(
+            *app.world().resource::<PendingReplace>(),
+            PendingReplace::None,
+            "盤面を置き換える確認が残っている"
         );
     }
 

@@ -12,6 +12,7 @@ use sim_core::{Catalog, NodeId};
 use crate::play::design::city::CityGraph;
 use crate::play::design::document::IaCState;
 use crate::play::diagnostics::{Diagnostic, Scope};
+use crate::play::ui::network_panel::short_kind;
 
 /// どこから引けたか（docs/65 §7-6）。
 ///
@@ -29,17 +30,18 @@ pub enum Source {
 /// その結果へ行けるか（docs/65 §4）。「選べるが動かない」を型で分け、呼び手の書き間違いを防ぐ。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
-    /// 盤面に在る——切替 → 選択 → カメラ。`region` が `Some` で、いま見ている地域と違うなら
-    /// 先に切り替える。
+    /// 盤面に在る——切替 → 選択 → カメラ
     OnBoard {
         node: NodeId,
-        cell: (i32, i32),
+        /// 建物のある地域。決まっていなければ `None`
         region: Option<String>,
+        /// どの地域にも属さず、`GLOBAL` 帯に出る
+        global: bool,
     },
     /// 盤面に無い——開くだけ（盤面の選択もカメラも触らない）。
     NotOnBoard {
-        /// 正本のリソース。`None` なら盤面全体の診断（`Scope::Global`）
-        logical_id: Option<LogicalId>,
+        /// 正本のリソースの種類（`Subnet` など）。`None` なら盤面全体の診断（`Scope::Global`）
+        kind: Option<String>,
     },
 }
 
@@ -105,10 +107,10 @@ pub fn find(
         if !hit_by_name && !hit_by_id {
             continue;
         }
-        let Some(&cell) = city.pos.get(&node.id) else {
+        if !city.pos.contains_key(&node.id) {
             // 座標が無いノードは盤面に描かれていない
             continue;
-        };
+        }
         let mut sources = vec![Source::Board];
         if hit_by_id {
             sources.push(Source::Document);
@@ -117,11 +119,7 @@ pub fn find(
             title: name.to_string(),
             logical_id: logical_id.clone(),
             sources,
-            place: Place::OnBoard {
-                node: node.id,
-                cell,
-                region: city.effective_region(catalog, node.id).map(str::to_owned),
-            },
+            place: on_board(node.id, city, catalog),
         };
         match logical_id {
             Some(id) => {
@@ -165,7 +163,7 @@ pub fn find(
                 title: d.message.clone(),
                 logical_id: None,
                 sources: vec![Source::Diagnostic],
-                place: Place::NotOnBoard { logical_id: None },
+                place: Place::NotOnBoard { kind: None },
             }),
         }
     }
@@ -178,6 +176,15 @@ pub fn find(
         on(b).cmp(&on(a)).then_with(|| a.title.cmp(&b.title))
     });
     out
+}
+
+/// 盤面に在る建物の行き先。
+fn on_board(node: NodeId, city: &CityGraph, catalog: &Catalog) -> Place {
+    Place::OnBoard {
+        node,
+        region: city.effective_region(catalog, node).map(str::to_owned),
+        global: city.is_global(catalog, node),
+    }
 }
 
 /// 正本のリソースを1行として足す（既に在れば出どころだけ足す）。
@@ -197,30 +204,23 @@ fn add_document_hit(
         }
         return;
     }
-    let on_board = state
+    let owner = state
         .bindings
         .owner_of(&id)
-        .and_then(|node| city.pos.get(&node).map(|&cell| (node, cell)));
-    let (title, place) = match on_board {
-        Some((node, cell)) => {
+        .filter(|node| city.pos.contains_key(node));
+    let (title, place) = match owner {
+        Some(node) => {
             let name = city
                 .graph
                 .node(node)
                 .and_then(|n| catalog.service(&n.service.service).map(|s| s.name.clone()))
                 .unwrap_or_else(|| id.as_str().to_string());
-            (
-                name,
-                Place::OnBoard {
-                    node,
-                    cell,
-                    region: city.effective_region(catalog, node).map(str::to_owned),
-                },
-            )
+            (name, on_board(node, city, catalog))
         }
         None => (
             id.as_str().to_string(),
             Place::NotOnBoard {
-                logical_id: Some(id.clone()),
+                kind: state.resources().get(&id).map(|r| short_kind(&r.cfn_type)),
             },
         ),
     };
@@ -251,22 +251,14 @@ fn diagnostic_hit(d: &Diagnostic, city: &CityGraph, catalog: &Catalog, node: Nod
         .node(node)
         .and_then(|n| catalog.service(&n.service.service).map(|s| s.name.clone()))
         .unwrap_or_else(|| d.message.clone());
-    match city.pos.get(&node) {
-        Some(&cell) => Hit {
-            title,
-            logical_id: None,
-            sources: vec![Source::Diagnostic],
-            place: Place::OnBoard {
-                node,
-                cell,
-                region: city.effective_region(catalog, node).map(str::to_owned),
-            },
-        },
-        None => Hit {
-            title,
-            logical_id: None,
-            sources: vec![Source::Diagnostic],
-            place: Place::NotOnBoard { logical_id: None },
+    Hit {
+        title,
+        logical_id: None,
+        sources: vec![Source::Diagnostic],
+        place: if city.pos.contains_key(&node) {
+            on_board(node, city, catalog)
+        } else {
+            Place::NotOnBoard { kind: None }
         },
     }
 }
@@ -361,7 +353,7 @@ mod tests {
             let hits = find(q, &city, &state, &catalog, &[]);
             assert_eq!(hits.len(), 1, "⚠️ **`{q}` の結果が1件でない**: {hits:?}");
             assert!(
-                matches!(hits[0].place, Place::OnBoard { cell: (3, 4), .. }),
+                matches!(hits[0].place, Place::OnBoard { node, .. } if city.pos[&node] == (3, 4)),
                 "⚠️ **`{q}` が盤面の建物を指していない**: {:?}",
                 hits[0].place
             );
@@ -403,7 +395,7 @@ mod tests {
         assert_eq!(
             hits[0].place,
             Place::NotOnBoard {
-                logical_id: Some(id("Orphan1"))
+                kind: Some("Bucket".into())
             },
             "⚠️ **盤面に無いのに行けることになっている**"
         );
@@ -421,7 +413,7 @@ mod tests {
         };
         let hits = find("予算", &city, &state, &catalog, &[diag]);
         assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].place, Place::NotOnBoard { logical_id: None });
+        assert_eq!(hits[0].place, Place::NotOnBoard { kind: None });
     }
 
     /// 盤面に在るものが先に並ぶ——同じ入力で同じ順（docs/65 §2）。

@@ -617,14 +617,13 @@ fn the_left_input_sections_do_not_write_the_state_they_report() {
             "⚠️ **入力の節が `{forbidden}` を触っている**——押されたことを返し、当てるのは `project::hud_requests::apply_hud_requests`"
         );
     }
-    // `&mut` は `ui` と絞り込みだけ（`&mut demand` はコンボボックスの一時値）
-    for l in code.lines().filter(|l| l.contains("&mut ")) {
+    // `&mut` は `ui` と絞り込みだけ（`&mut demand` はコンボボックスの一時値）。
+    // `ui` のぶんを消してから見る——行頭で許すと、1行に収まる宣言の後ろの `&mut` を見逃す
+    for l in code.lines() {
+        let l = l.replace("ui: &mut egui::Ui", "");
         let l = l.trim();
         assert!(
-            l.starts_with("ui: &mut egui::Ui")
-                || l.starts_with("pub(crate) fn meter(ui: &mut egui::Ui")
-                // 報せを描くだけの節（docs/50 §4.2 判断9）——1行に収まるので上の「引数が行頭」の形に当たらない
-                || l.starts_with("pub(crate) fn board_notices<'a>(ui: &mut egui::Ui")
+            !l.contains("&mut ")
                 || l.starts_with("filter: &mut String")
                 || l.starts_with("&mut demand"),
             "⚠️ **入力の節が想定外の `&mut` を持っている**: {l}"

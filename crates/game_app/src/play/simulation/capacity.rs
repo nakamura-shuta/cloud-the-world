@@ -34,10 +34,33 @@ pub struct EntryRow {
     /// 単位（`ui::sim_section::inflow_unit`）。単位の違うものを足さないので、画面はこれで節を分ける
     /// （docs/66 §5 の決めること1）。
     pub unit: &'static str,
-    /// いま入れている量。設定値そのもので、ジッタは掛からない（docs/25 §4）。
-    pub now: f64,
-    /// その建物が捌ける上限。[`CapacityRow::max`] と同じ出どころ。
+    /// 基本の入力——盤面の設定値そのもの。倍率は掛かっていない（docs/25 §4）。
+    pub base: f64,
+    /// 走り始めの台数での上限。[`CapacityRow::max`] と同じ出どころ。
     pub max: f64,
+    /// 直近の計算で実際に入った量。走らせていない・まだ計算に入っていなければ `None`。
+    pub measured: Option<EntryMeasured>,
+}
+
+/// 入口1つの、直近の計算の値。すべて同じ tick から取る——設定値（倍率を掛ける前）と
+/// 混ぜて余力を作ると、「余力 75%」と「負荷 125%」が同じ建物に出る。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryMeasured {
+    pub factor: f64,
+    /// 倍率を掛けた後の量
+    pub input: f64,
+    pub limit: f64,
+    /// 建物の負荷（上限に対する割合）。ほかの建物から来たぶんも入る
+    pub load: f64,
+    /// 計算した後に基本の入力が変わったか
+    pub outdated: bool,
+}
+
+impl EntryMeasured {
+    /// 入力だけで上限をどれだけ超えたか。超えていなければ `None`
+    pub fn excess(&self) -> Option<f64> {
+        (self.input > self.limit).then_some(self.input - self.limit)
+    }
 }
 
 /// この構成が捌ける上限（設計中でも出る・docs/66 §5 の決めること7）。
@@ -123,21 +146,6 @@ pub struct Overview {
 /// 別の境目を作ると、色と字が食い違う。
 const HIGH_LOAD: f64 = 0.7;
 
-/// 割合を字にする（docs/66 受入15）。
-///
-/// `{:.0}%` をそのまま使うと 0〜1% 帯が `0%` に潰れる（docs/50 §3.1-4）。ちょうど 0 と
-/// 「小さいが 0 ではない」を区別する。
-pub fn percent(ratio: f64) -> String {
-    let pct = ratio * 100.0;
-    if !pct.is_finite() || pct <= 0.0 {
-        "0%".to_owned()
-    } else if pct < 1.0 {
-        "<1%".to_owned()
-    } else {
-        format!("{pct:.0}%")
-    }
-}
-
 /// 盤面と正本と直近の観測から総覧を組む（純関数）。`last` が `None` なら設計中で、
 /// 上限と詰まる軸だけを出す。
 pub fn overview(
@@ -170,8 +178,9 @@ pub fn overview(
                 place: place.clone(),
                 kind: crate::play::ui::sim_section::inflow_label(def.role),
                 unit: crate::play::ui::sim_section::inflow_unit(def.role),
-                now: t.rps,
+                base: t.rps,
                 max,
+                measured: last.and_then(|r| measured(r, n.id, t.rps)),
             });
         }
         capacities.push(CapacityRow {
@@ -260,6 +269,25 @@ pub fn overview(
     }
 }
 
+/// 入口 `id` の、直近の計算の値。`base` はいまの設定値。
+fn measured(r: &TickReport, id: NodeId, base: f64) -> Option<EntryMeasured> {
+    let e = r.entry_flows.iter().find(|e| e.node == id)?;
+    let load = r.node_stats.iter().find(|s| s.id == id)?.utilization;
+    // シムと同じ規則で掛ける（×1 は掛けない）——違う式だと、変えていないのに端数でずれる
+    let expected = if r.load_factor == 1.0 {
+        base
+    } else {
+        base * r.load_factor
+    };
+    Some(EntryMeasured {
+        factor: r.load_factor,
+        input: e.rps,
+        limit: e.limit_rps,
+        load,
+        outdated: expected != e.rps,
+    })
+}
+
 /// いつ走るかを字にする。ミッションの開始時刻を知らないので壁時計へ直さない。
 fn when_of(s: sim_core::Schedule) -> String {
     match s {
@@ -285,23 +313,6 @@ fn rank(t: &Trouble) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn zero_and_almost_zero_are_told_apart() {
-        // `{:.0}%` だと 0.4% が `0%` に潰れる（docs/50 §3.1-4）
-        assert_eq!(percent(0.0), "0%");
-        assert_eq!(percent(0.004), "<1%");
-        assert_eq!(percent(0.0099), "<1%");
-        assert_eq!(percent(0.01), "1%");
-        assert_eq!(percent(0.694), "69%");
-        assert_eq!(percent(1.0), "100%");
-    }
-
-    #[test]
-    fn a_negative_or_broken_ratio_does_not_panic() {
-        assert_eq!(percent(-1.0), "0%");
-        assert_eq!(percent(f64::NAN), "0%");
-    }
 
     #[test]
     fn the_heaviest_trouble_comes_first() {
