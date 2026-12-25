@@ -216,7 +216,7 @@ fn every_panel_shows_up_in_the_design_screen() {
         ("依頼の見出し", "需要"),
         ("サンドボックスの地域", "リクエスト元"),
         ("サービスの一覧", "サービス"),
-        ("配線の要約", "線を切る: 線を選んで Delete"),
+        ("配線の要約", "線を消す: 線を選んで Delete"),
     ] {
         assert!(
             hud.is_visible(label),
@@ -243,7 +243,7 @@ fn every_panel_shows_up_in_the_design_screen() {
         .0 = Some(edge);
     hud.settle();
     assert!(
-        hud.is_visible("線を切る（Delete）"),
+        hud.is_visible("線を消す（Delete）"),
         "線のインスペクタが出ていない"
     );
 

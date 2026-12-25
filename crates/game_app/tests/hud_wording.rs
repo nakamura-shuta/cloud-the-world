@@ -143,7 +143,7 @@ fn a_failed_import_says_what_to_fix_and_that_the_board_is_safe() {
     assert!(hud.find("os error").is_none(), "OS の字がそのまま出ている");
 }
 
-/// 線を切れない理由と、切れるようにする操作を言う
+/// 線を消せない理由と、消せるようにする操作を言う
 #[test]
 fn a_running_board_says_how_to_change_the_links() {
     let mut hud = Hud::mission_sized(1600.0, 2400.0);
@@ -159,7 +159,7 @@ fn a_running_board_says_how_to_change_the_links() {
         .resource_mut::<game_app::play::input::wiring::SelectedEdge>()
         .0 = Some(edge);
     hud.settle();
-    hud.must_show("実行中は線を切れません。切るときは一時停止してください（SPACE）");
+    hud.must_show("実行中は線を消せません。消すときは一時停止してください（SPACE）");
 }
 
 /// 門は予測のための抽象。取り込んだ Security Group を変えたと思わせない

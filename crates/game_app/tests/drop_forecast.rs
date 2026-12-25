@@ -31,8 +31,8 @@ const LOOSE_DB: &str = r#"{"Resources": {
     "Db": {"Type": "AWS::RDS::DBInstance", "Properties": {"DBInstanceClass": "db.t3.small", "Engine": "mysql"}}
 }}"#;
 
-/// 盤面の外（どのマスにも当たらない、窓の中の点）
-const NOWHERE: Vec2 = Vec2::new(-1100.0, 600.0);
+/// 盤面の外（どのマスにも当たらず、パネルも無い、窓の中の点）
+const NOWHERE: Vec2 = Vec2::new(-1100.0, -600.0);
 
 pub(super) fn fixture(name: &str) -> String {
     let path = format!(
@@ -452,9 +452,7 @@ fn leaving_the_board_says_the_building_goes_back() {
     s.hud.world_mut().resource_mut::<Notices>().clear_all();
     carry_to(&mut s, sqs, cell_to_world((30, 16)));
     assert!(!off(&s));
-    s.hud
-        .frame(vec![egui::Event::PointerMoved(egui::pos2(40.0, 450.0))]);
-    s.hud.run(bevy_egui::input::write_egui_wants_input_system);
+    super::drag_feel::over_the_left_panel(&mut s);
     update(&mut s);
     assert!(off(&s), "パネルの上なのに: {:?}", forecast(&s));
     release(&mut s);

@@ -138,11 +138,15 @@ impl Hud {
                 .run_system_once(game_app::play::rendering::board_view::settle)
                 .expect("見ている地域を落ち着かせられる");
         }
+        // 本番の bevy_egui（`run_egui_context_pass_loop_system`）と同じく `run_ui` で回す。
+        // `begin_pass` と `end_pass` で回すと、egui は盤面の上でも「UI の上」と答え、
+        // パネルを押したクリックが盤面へ抜けることを見つけられない
         let mut last = None;
         for _ in 0..4 {
-            self.ctx.begin_pass(input.take());
-            self.app.world_mut().run_schedule(EguiPrimaryContextPass);
-            let mut out = self.ctx.end_pass();
+            let world = self.app.world_mut();
+            let mut out = self.ctx.run_ui(input.take(), |_| {
+                world.run_schedule(EguiPrimaryContextPass);
+            });
             out.textures_delta.clear();
             let again = out.platform_output.requested_discard();
             last = Some(out);

@@ -13,7 +13,7 @@ pub mod ui;
 
 use bevy::prelude::*;
 use bevy_egui::EguiPrimaryContextPass;
-use bevy_egui::input::{egui_wants_any_keyboard_input, egui_wants_any_pointer_input};
+use bevy_egui::input::egui_wants_any_keyboard_input;
 
 use crate::GameState;
 use crate::content::{CatalogRes, MissionIndex, MissionSlot, PlaySource};
@@ -416,17 +416,17 @@ impl Plugin for PlayPlugin {
                     // eguiのパネル/ボタン操作中のクリックをグリッドへ通さない
                     placement::drag_and_select.run_if(
                         in_state(Phase::Design)
-                            .and_then(not(egui_wants_any_pointer_input))
+                            .and_then(not(input::gesture::ui_has_pointer))
                             .and_then(not(rendering::board_view::is_overview)),
                     ),
                     placement::place_or_remove.run_if(
                         in_state(Phase::Design)
-                            .and_then(not(egui_wants_any_pointer_input))
+                            .and_then(not(input::gesture::ui_has_pointer))
                             .and_then(not(rendering::board_view::is_overview)),
                     ),
                     placement::select_during_run.run_if(
                         in_state(Phase::Run)
-                            .and_then(not(egui_wants_any_pointer_input))
+                            .and_then(not(input::gesture::ui_has_pointer))
                             .and_then(not(rendering::board_view::is_overview)),
                     ),
                     // 射影は配置の「後」に当てる（docs/28 §1.8）——入力より前の `settle` で済ませると、

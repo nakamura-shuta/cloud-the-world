@@ -686,7 +686,7 @@ pub fn drag_and_select(
 /// 盤面の上で離したぶんは先に `drag_and_select` が片付けるので、ここには来ない。
 pub fn drop_lost_grab(
     buttons: Res<ButtonInput<MouseButton>>,
-    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    ui: crate::play::input::gesture::UiPointer,
     phase: Res<State<crate::play::Phase>>,
     mut drag: ResMut<DragState>,
     mut notices: ResMut<crate::play::diagnostics::notice::Notices>,
@@ -707,7 +707,7 @@ pub fn drop_lost_grab(
             );
         }
     } else if aiming
-        && egui_wants.wants_any_pointer_input()
+        && ui.taken()
         && let Some(info) = drag.0.as_mut()
     {
         info.hover = None;
@@ -1225,7 +1225,7 @@ pub fn update_ghost(
     proj: Res<crate::play::rendering::board_view::BoardProjection>,
     assets: Res<SpriteAssets>,
     drag: Res<DragState>,
-    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    ui: crate::play::input::gesture::UiPointer,
     mut aim: ResMut<GhostAim>,
     mut ghost: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<Ghost>>,
 ) {
@@ -1233,7 +1233,7 @@ pub fn update_ghost(
         return;
     };
     let armed = selected.0.as_ref();
-    let blocked = egui_wants.wants_any_pointer_input() || drag.0.is_some() || armed.is_none();
+    let blocked = ui.taken() || drag.0.is_some() || armed.is_none();
     let world = if blocked {
         None
     } else {

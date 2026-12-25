@@ -27,7 +27,7 @@ pub struct HudRequests {
     /// 名前に `demand_region` を含めない——書き手を絞る番人
     /// `only_the_project_writes_the_demand_region` は、その名への代入を「地域を書いた」と読む
     pub picked_origin: Option<String>,
-    /// 線のインスペクタで「線を切る」を押した線。選択ではなく線そのものを積む——
+    /// 線のインスペクタで「線を消す」を押した線。選択ではなく線そのものを積む——
     /// 同じフレームに「選択を外す」も押されうるので、当てるときに選択から読むと何も切れない
     pub cut_edge: Option<(NodeId, NodeId)>,
     /// 建物のインスペクタで門を開け閉めした建物

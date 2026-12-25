@@ -273,7 +273,7 @@ fn the_close_button_clears_the_selection() {
 // 線（`the_edge_inspector_does_not_cut_the_board` の置き換え）
 // =============================================================================
 
-/// 線を切ると、盤面と走行中のシムの両方から消える
+/// 線を消すと、盤面と走行中のシムの両方から消える
 #[test]
 fn the_cut_button_removes_the_line_from_the_board_and_the_running_simulation() {
     let mut hud = Hud::sandbox_sized(1600.0, 4000.0);
@@ -287,7 +287,7 @@ fn the_cut_button_removes_the_line_from_the_board_and_the_running_simulation() {
     run_and_pause(&mut hud);
     hud.world_mut().resource_mut::<SelectedEdge>().0 = Some(edge);
     hud.settle();
-    hud.click_exact("線を切る（Delete）");
+    hud.click_exact("線を消す（Delete）");
 
     assert!(
         !hud.world()
@@ -295,7 +295,7 @@ fn the_cut_button_removes_the_line_from_the_board_and_the_running_simulation() {
             .graph
             .edges()
             .contains(&edge),
-        "「線を切る」で盤面から消えない"
+        "「線を消す」で盤面から消えない"
     );
     assert!(
         !hud.world()

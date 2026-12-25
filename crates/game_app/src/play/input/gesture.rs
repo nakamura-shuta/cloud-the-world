@@ -171,9 +171,9 @@ pub fn step(state: Gesture, pointer: Pointer) -> (Gesture, Outcome) {
 
 /// egui のパネルが覆っている領域（画面座標・論理ピクセル）。
 ///
-/// パネルは `LayerId::background()` の手製 `Ui` へ描くので、egui はそれをエリアとして
-/// 登録しない——`is_pointer_over_egui()` はパネルの余白で false を返す。ウィジェットの上は
-/// `EguiWantsInput` が答えるので、両方を見る（ここは egui が知らない余白のぶん）。
+/// パネルは `LayerId::background()` の手製 `Ui` へ描くので、egui はパネルの場所を知らない
+/// ——乗っているだけだと、ボタンの上でも `EguiWantsInput` は false を返す。
+/// ポインタが UI の上かは [`UiPointer`] で訊く（この矩形と egui の答えの両方を見る）。
 ///
 /// `hud` が毎フレーム入れ直す。`pan_input` は egui のパスより前に走るので1フレーム古いが、
 /// パネルの幅は固定なので実害が無い。
@@ -240,6 +240,31 @@ pub fn pointer_is_over_ui(panels: &[bevy::math::Rect], cursor: Option<Vec2>) -> 
         return true;
     };
     panels.iter().any(|r| r.contains(cursor))
+}
+
+/// UI がポインタを取っているか。盤面の入力は必ずこれで訊く。
+///
+/// `EguiWantsInput` だけで訊かない——パネルの上に乗っただけでは false なので、押した瞬間のクリックが
+/// 盤面へ抜ける。線の選択が外れて「線を消す」がボタンごと消え、裏の建物が選ばれたり外されたりする。
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct UiPointer<'w, 's> {
+    wants: bevy::prelude::Res<'w, bevy_egui::input::EguiWantsInput>,
+    panels: bevy::prelude::Res<'w, UiPanels>,
+    windows: bevy::prelude::Query<'w, 's, &'static bevy::window::Window>,
+}
+
+impl UiPointer<'_, '_> {
+    /// カーソルが窓の外なら、パネルの上とは言わない（窓の外をどう扱うかは、読む側がそれぞれ決める）
+    pub fn taken(&self) -> bool {
+        let cursor = (self.windows.iter().next()).and_then(|w| w.cursor_position());
+        self.wants.wants_any_pointer_input()
+            || cursor.is_some_and(|at| pointer_is_over_ui(&self.panels.0, Some(at)))
+    }
+}
+
+/// [`UiPointer::taken`] を `run_if` で使う形
+pub fn ui_has_pointer(ui: UiPointer) -> bool {
+    ui.taken()
 }
 
 /// カメラの中心を盤面の有効領域＋余白へ収める（純関数）。

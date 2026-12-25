@@ -474,7 +474,7 @@ pub fn link_input(
     mut drag: ResMut<LinkDrag>,
     mut selected_edge: ResMut<SelectedEdge>,
     mut selected_node: ResMut<crate::play::placement::SelectedNode>,
-    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    ui: crate::play::input::gesture::UiPointer,
     mut sim: Option<ResMut<SimRes>>,
     mut notices: ResMut<crate::play::diagnostics::notice::Notices>,
 ) {
@@ -492,7 +492,7 @@ pub fn link_input(
     drag.consumed_click = false;
 
     // egui のパネル・ボタン上のクリックは盤面へ通さない（run_if にすると消費フラグが落ちない）
-    if egui_wants.wants_any_pointer_input() {
+    if ui.taken() {
         drag.from = None;
         return;
     }

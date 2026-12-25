@@ -634,7 +634,7 @@ fn the_open_edit_is_dropped_on_entering() {
 ///
 /// 欄が常時開くインライン編集（docs/18 §5.8）で、欄に空白を打つと `Command::Start` が走り、
 /// `in_design` が偽になって欄が全部消えた（値に空白を含むプロパティが編集できない）。
-/// ポインタ系は `not(egui_wants_any_pointer_input)` で絞ってあり、キーボードだけ抜けていた。
+/// ポインタ系は `not(ui_has_pointer)` で絞ってあり、キーボードだけ抜けていた。
 #[test]
 fn keyboard_shortcuts_yield_to_the_focused_field() {
     let src = std::fs::read_to_string(crate_src().join("play/mod.rs")).expect("play/mod.rs");

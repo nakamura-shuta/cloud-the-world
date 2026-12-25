@@ -8,6 +8,7 @@ use super::hud_frame::Hud;
 use bevy::prelude::*;
 use bevy_egui::egui;
 use game_app::play::design::city::{CityGraph, TILE_H, cell_to_world};
+use game_app::play::input::gesture::UiPanels;
 use game_app::play::placement::DragState;
 use game_app::play::placement::carry::Held;
 use game_app::play::rendering::buildings::{
@@ -96,6 +97,20 @@ pub(super) fn carry(s: &mut Census1, id: NodeId, by: Vec2) {
         held(s),
         Some((Held::Building(id), true)),
         "前提: 運んでいる状態になっていない"
+    );
+}
+
+/// カーソルを左パネルの上へ動かす。窓と egui の両方が同じ所を指す
+pub(super) fn over_the_left_panel(s: &mut Census1) {
+    let at = Vec2::new(40.0, 450.0);
+    point_at(s.hud.world_mut(), Vec2::new(at.x - 1200.0, 700.0 - at.y));
+    s.hud
+        .frame(vec![egui::Event::PointerMoved(egui::pos2(at.x, at.y))]);
+    s.hud.run(bevy_egui::input::write_egui_wants_input_system);
+    let panels = &s.hud.world().resource::<UiPanels>().0;
+    assert!(
+        panels.iter().any(|r| r.contains(at)),
+        "前提: パネルの上に居ない: {panels:?}"
     );
 }
 
@@ -245,17 +260,8 @@ fn letting_go_over_a_panel_puts_the_building_back() {
     let cell = s.hud.world().resource::<CityGraph>().pos[&lone];
     carry(&mut s, lone, Vec2::new(-60.0, 20.0));
 
-    // カーソルを左パネルの上へ（盤面の側のカーソルは画面の中のまま）
-    s.hud
-        .frame(vec![egui::Event::PointerMoved(egui::pos2(40.0, 450.0))]);
-    s.hud.run(bevy_egui::input::write_egui_wants_input_system);
-    assert!(
-        s.hud
-            .world()
-            .resource::<bevy_egui::input::EguiWantsInput>()
-            .wants_any_pointer_input(),
-        "前提: パネルがカーソルを取っていない"
-    );
+    // カーソルを左パネルの上へ
+    over_the_left_panel(&mut s);
     s.idle();
     assert!(
         s.hud.world().resource::<DragState>().0.is_some(),

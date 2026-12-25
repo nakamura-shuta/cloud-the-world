@@ -13,7 +13,7 @@ use bevy::prelude::*;
 
 use crate::play::design::city::{CityGraph, GRID_H, GRID_W, TILE_H, TILE_W, cell_to_world};
 use crate::play::input::frame_grip::{FrameGrip, FrameLabels};
-use crate::play::input::gesture::{Margins, UiPanels, clamp_center, pointer_is_over_ui};
+use crate::play::input::gesture::{Margins, UiPanels, UiPointer, clamp_center};
 use crate::play::rendering::board_view::{BoardProjection, GLOBAL_ROW};
 use sim_core::NodeId;
 
@@ -175,7 +175,7 @@ pub fn pan_input(
     proj: Res<crate::play::rendering::board_view::BoardProjection>,
     link: Res<crate::play::input::wiring::LinkDrag>,
     hovering: Res<crate::play::ui::windows::import::FileHovering>,
-    egui_wants: Res<bevy_egui::input::EguiWantsInput>,
+    ui: UiPointer,
     panels: Res<UiPanels>,
     phase: Res<State<crate::play::Phase>>,
     labels: Res<FrameLabels>,
@@ -202,8 +202,7 @@ pub fn pan_input(
             })
             .is_some();
         PressContext {
-            // egui の判定だけでは足りない（`UiPanels` の説明を参照）
-            over_ui: egui_wants.wants_any_pointer_input() || pointer_is_over_ui(&panels.0, cursor),
+            over_ui: ui.taken(),
             wiring: link.blocks_pointer(),
             on_node,
             // 走らせている間は建物も動かせないので、名札も掴めない

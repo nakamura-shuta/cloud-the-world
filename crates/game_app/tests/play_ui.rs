@@ -70,6 +70,8 @@ mod inline_edit;
 mod inspector;
 #[path = "network_panel.rs"]
 mod network_panel;
+#[path = "panel_clicks.rs"]
+mod panel_clicks;
 #[path = "sim_inputs.rs"]
 mod sim_inputs;
 #[path = "sprite_swap.rs"]

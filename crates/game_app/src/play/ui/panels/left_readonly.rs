@@ -82,11 +82,11 @@ pub(crate) fn region_summary(ui: &mut egui::Ui, m: &Mission, city: &CityGraph, c
 
 /// LINKS——配線の手引きと、孤立した建物。配線は手動だけ（docs/47）なので、モードの行は出さない。
 pub(crate) fn wiring_summary(ui: &mut egui::Ui, city: &CityGraph, can_wire: bool) {
-    // 線が1本も無いうちは出さない（docs/62 §2.2。何を切るのか分からない）。
-    // 綴りは右パネルの `線を切る（Delete）` に合わせる（同じ操作を2通りに書かない）
+    // 線が1本も無いうちは出さない（docs/62 §2.2。何を消すのか分からない）。
+    // 綴りは右パネルの `線を消す（Delete）` に合わせる（同じ操作を2通りに書かない）
     if can_wire {
         if !city.graph.edges().is_empty() {
-            ui.weak("線を切る: 線を選んで Delete");
+            ui.weak("線を消す: 線を選んで Delete");
         }
     } else {
         ui.weak("実行中は線を変えられません。変えるときは一時停止してください（SPACE）");

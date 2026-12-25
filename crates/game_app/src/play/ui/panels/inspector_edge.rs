@@ -99,13 +99,13 @@ pub(crate) fn edge_inspector(
 
             // 切断は設計フェーズか一時停止中のみ。実行中は読めるが切れない
             if can_wire {
-                let cut = egui::Button::new("線を切る（Delete）")
+                let cut = egui::Button::new("線を消す（Delete）")
                     .fill(egui::Color32::from_rgb(120, 40, 30));
                 if ui.add(cut).clicked() {
                     out.cut = true;
                 }
             } else {
-                ui.weak("実行中は線を切れません。切るときは一時停止してください（SPACE）");
+                ui.weak("実行中は線を消せません。消すときは一時停止してください（SPACE）");
             }
             if ui.button("閉じる").clicked() {
                 out.deselect = true;

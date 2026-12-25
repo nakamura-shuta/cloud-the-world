@@ -4,7 +4,7 @@
 //! 開いている間は盤面が見えない（docs/50 §3.1-4）。`FrontDialog`（答えるまで先へ進めない窓の器）
 //! には入れない。
 //!
-//! 自前でポインタの判定を書かない——盤面の入力は `not(egui_wants_any_pointer_input)` で絞ってあり
+//! 自前でポインタの判定を書かない——盤面の入力は `not(ui_has_pointer)` で絞ってあり
 //! （`play/mod.rs`）、本物の `egui::Window` なら egui がそれを立てる。
 //!
 //! ここで探さない・数えない——中身は [`crate::play::simulation::capacity::overview`] が組み、窓は並べるだけ。
